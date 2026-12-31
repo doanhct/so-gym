@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Sổ Gym – Nhật ký tập gym &amp; dinh dưỡng offline</title>
+  <meta name="description" content="Sổ Gym: ứng dụng ghi lịch tập gym (sets, reps, RPE, tempo), đồng hồ nghỉ, tính BMR/TDEE và macro dinh dưỡng, theo dõi cân nặng – hoạt động hoàn toàn offline.">
+  <meta name="theme-color" content="#0b0d10">
+  <meta name="color-scheme" content="dark">
+  <!-- iOS Safari: chạy toàn màn hình khi thêm vào Màn hình chính -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Sổ Gym">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <!-- Bộ icon SVG nội tuyến (không phụ thuộc CDN) -->
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+    <defs>
+      <symbol id="i-dumbbell" viewBox="0 0 24 24"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9.5v5M20.5 9.5v5M6.5 12h11"/></symbol>
+      <symbol id="i-food" viewBox="0 0 24 24"><path d="M3.5 11.5h17a8.5 8.5 0 0 1-17 0Z"/><path d="M9 3.5c0 1.6-1.5 2.4-1.5 4M13 3.5c0 1.6-1.5 2.4-1.5 4M17 3.5c0 1.6-1.5 2.4-1.5 4"/></symbol>
+      <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3.5 3.5v17h17"/><path d="m7.5 15 4-4.5 3 3 5.5-6.5"/></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-chev-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+      <symbol id="i-chev-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+      <symbol id="i-chev-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+      <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 10v3.5l2.5 2M9.5 2.5h5M19 6l1.5-1.5"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+      <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4ZM13.5 6.5l4 4"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M4.5 20h15"/></symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 20V9M7 14l5-5 5 5M4.5 4h15"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
+      <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5Z"/></symbol>
+      <symbol id="i-trend-up" viewBox="0 0 24 24"><path d="m3.5 17 6-6 4 4 7-7M15 8h5.5v5.5"/></symbol>
+      <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".8"/></symbol>
+      <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M8 20.5h8M12 16v4.5M7 4h10v5a5 5 0 0 1-10 0V4ZM17 5.5h3V7a3 3 0 0 1-3 3M7 5.5H4V7a3 3 0 0 0 3 3"/></symbol>
+      <symbol id="i-scale" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M8.5 9a5 5 0 0 1 7 0M12 9.5l1.5-2"/></symbol>
+      <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+      <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3.5v11M7.5 8 12 3.5 16.5 8M6 11.5H5v9h14v-9h-1"/></symbol>
+      <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 21a6.5 6.5 0 0 0 6.5-6.5c0-4.5-4-6.5-4.5-11-2 1.5-3.5 4-3.5 6.5-1-.5-2-1.8-2-3.5C6.5 8.5 5.5 11 5.5 14.5A6.5 6.5 0 0 0 12 21Z"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5 5 6v5.5c0 4.5 3 7.7 7 9 4-1.3 7-4.5 7-9V6l-7-2.5Z"/><path d="m9 12 2 2 4-4"/></symbol>
+      <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01"/></symbol>
+    </defs>
+  </svg>
+
+  <div class="status-scrim" aria-hidden="true"></div>
+
+  <div class="app">
+    <h1 class="sr-only">Sổ Gym – Nhật ký tập luyện và dinh dưỡng</h1>
+
+    <main id="main">
+      <section id="tab-workout" class="tab" aria-label="Tập luyện"><div id="workout-view" class="view"></div></section>
+      <section id="tab-nutrition" class="tab" aria-label="Dinh dưỡng" hidden><div id="nutrition-view" class="view"></div></section>
+      <section id="tab-progress" class="tab" aria-label="Tiến bộ" hidden><div id="progress-view" class="view"></div></section>
+      <section id="tab-settings" class="tab" aria-label="Cài đặt và sao lưu" hidden><div id="settings-view" class="view"></div></section>
+    </main>
+
+    <!-- Đồng hồ nghỉ -->
+    <div id="rest-dock" class="rest-dock" data-state="idle" aria-label="Đồng hồ nghỉ">
+      <div class="rd-progress" aria-hidden="true"><i id="rd-bar"></i></div>
+      <div class="rd-idle">
+        <span class="rd-label"><svg class="icon" aria-hidden="true"><use href="#i-timer"/></svg>Nghỉ</span>
+        <div class="rd-chips">
+          <button type="button" class="chip" data-action="rest-start" data-sec="60" id="rest-60">60s</button>
+          <button type="button" class="chip" data-action="rest-start" data-sec="90" id="rest-90">90s</button>
+          <button type="button" class="chip" data-action="rest-start" data-sec="120" id="rest-120">2p</button>
+          <button type="button" class="chip" data-action="rest-start" data-sec="180" id="rest-180">3p</button>
+        </div>
+      </div>
+      <div class="rd-run">
+        <button type="button" class="rd-adj" data-action="rest-adjust" data-delta="-15" id="rest-minus" aria-label="Bớt 15 giây">−15s</button>
+        <div class="rd-center">
+          <span class="rd-time" id="rd-time" aria-live="off">0:00</span>
+          <span class="rd-sub" id="rd-sub">Đang nghỉ</span>
+        </div>
+        <button type="button" class="rd-adj" data-action="rest-adjust" data-delta="15" id="rest-plus" aria-label="Thêm 15 giây">+15s</button>
+        <button type="button" class="icon-btn rd-stop" data-action="rest-stop" id="rest-stop" aria-label="Dừng đồng hồ nghỉ"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+    </div>
+
+    <nav class="tabbar" aria-label="Điều hướng chính">
+      <a href="#workout" class="tab-link" id="nav-workout" data-tab="workout"><svg class="icon" aria-hidden="true"><use href="#i-dumbbell"/></svg><span>Tập luyện</span></a>
+      <a href="#nutrition" class="tab-link" id="nav-nutrition" data-tab="nutrition"><svg class="icon" aria-hidden="true"><use href="#i-food"/></svg><span>Dinh dưỡng</span></a>
+      <a href="#progress" class="tab-link" id="nav-progress" data-tab="progress"><svg class="icon" aria-hidden="true"><use href="#i-chart"/></svg><span>Tiến bộ</span></a>
+      <a href="#settings" class="tab-link" id="nav-settings" data-tab="settings"><svg class="icon" aria-hidden="true"><use href="#i-gear"/></svg><span>Cài đặt</span></a>
+    </nav>
+  </div>
+
+  <!-- Bottom sheet dùng chung -->
+  <div id="sheet-root" class="sheet-root" hidden>
+    <div class="sheet-backdrop" data-action="close-sheet"></div>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <div class="sheet-grab" aria-hidden="true"></div>
+      <header class="sheet-head">
+        <h2 id="sheet-title" class="sheet-title"></h2>
+        <button type="button" class="icon-btn" data-action="close-sheet" id="sheet-close" aria-label="Đóng"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </header>
+      <div class="sheet-body" id="sheet-body"></div>
+    </div>
+  </div>
+
+  <div id="update-banner" class="update-banner" hidden>
+    <span>Có phiên bản mới của Sổ Gym.</span>
+    <button type="button" class="btn sm primary" id="update-btn">Cập nhật</button>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <input type="file" id="import-file" accept="application/json,.json" hidden>
+
+  <noscript><p class="noscript">Sổ Gym cần bật JavaScript để hoạt động.</p></noscript>
+</body>
+</html>

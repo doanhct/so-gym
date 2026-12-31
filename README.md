@@ -2,18 +2,17 @@
 
 Ứng dụng web dạng **Progressive Web App (PWA)** xây dựng trên toàn bộ hệ thống kiến thức & công thức từ bộ công cụ PT **HFI – Đại học Y khoa Phạm Ngọc Thạch** (`Gym tool HFI - Y PNT`), viết thuần bằng **HTML5, CSS3 và Vanilla JavaScript (ES Modules)** — không cần build step, không gọi CDN ngoài, tối ưu cài lên Màn hình chính iPhone (iOS Safari).
 
-## Tính năng nổi bật (v2.2.0 · Obsidian Pro + AI Coach & Quét ảnh Macro)
+## Tính năng nổi bật (v2.3.0 · Obsidian Pro + AI OpenAI-compatible)
 
 1. **AI Coach Lai Online / Offline & Offline Advice Playbook (96 kịch bản)**
-   - **Cài đặt Gemini API Key cục bộ** ngay trong tab Cài đặt (lưu `localStorage`, nút **Ẩn/Hiện**, **Xóa key**, chọn model Gemini, **không** hardcode và **không** xuất kèm file JSON sao lưu).
-   - Tự động gom bối cảnh thực tế: log tập gần nhất (sets, reps, RPE, tempo, so sánh với buổi trước), macro/món ăn hôm nay và xu hướng cân nặng/bước chân/ghi chú.
-   - **Có mạng + API key**: gọi trực tiếp Google Gemini API trả lời súc tích 5–7 dòng thực chiến, có loading và thông báo lỗi rõ ràng.
-   - **Offline / chưa có key / hết quota / lỗi API**: tự động chuyển sang kho **Offline Advice Playbook** độc lập ([ai_playbook.js](ai_playbook.js)) với **96 kịch bản** chia theo 9 nhóm tag (xả bữa/vượt calo-carb-fat, thiếu đạm/thâm hụt vượt 50×FM, giảm rep đột ngột, tăng rep bất thường, biến động tạ, RPE nhảy vọt/thấp, tempo lệch, cân nước vs mỡ, ngủ kém/mệt mỏi tích lũy, deload/refeed/diet break/giữ kế hoạch) kèm nút **Copy Prompt** 1 chạm.
+   - **Cài đặt API chuẩn OpenAI-compatible** ngay trong tab Cài đặt với 3 ô lưu cục bộ (`localStorage`): **Base URL (Endpoint)**, **API Key** (nút **Ẩn/Hiện**, **Xóa key**), **Model Name** cùng nút **Kiểm tra kết nối** (không hardcode, không xuất kèm file JSON sao lưu).
+   - [aiClient.js](aiClient.js) gọi `{baseUrl}/chat/completions` (tự xử lý dấu `/` cuối), gửi header `Authorization: Bearer {apiKey}`, hỗ trợ cả **text** (AI Coach) lẫn **ảnh base64 dạng `image_url`** (Chụp ảnh đoán Macro).
+   - Tự động báo rõ mã lỗi HTTP (`401`, `404`, `429`, `CORS`, mất mạng) và rơi ngay về kho **Offline Advice Playbook** ([offlineCoachPlaybook.js](offlineCoachPlaybook.js) — **96 kịch bản** chia 9 nhóm tag) kèm nút **Copy Prompt** 1 chạm.
 
 2. **Chụp ảnh đoán Macro (Camera sau iPhone + Fallback Offline)**
    - Nút **Chụp / Chọn ảnh món ăn** ngay trong tab Dinh dưỡng (`accept="image/*" capture="environment"`), tự động nén ảnh phía client (`maxWidth: 1024px`, JPEG `0.75`).
-   - Gọi Gemini Vision ép trả JSON chuẩn (`ten_mon`, `khoi_luong_g`, `kcal`, `protein_g`, `carb_g`, `fat_g`, `do_tin_cay`, `ghi_chu_sai_so`), mở form chỉnh sửa nhanh có quy đổi theo gram, tỷ lệ phần (`½`, `¾`, `100%`, `1,5×`) và ghi chú tiếng Việt (*ít dầu, nửa chén, bỏ da, ít cơm…*) trước khi lưu vào nhật ký.
-   - Khi offline/chưa có key/lỗi API: giữ ảnh đối chiếu, báo rõ nguyên nhân và mở sẵn form nhập tay hoặc nút chọn nhanh từ 189 món HFI.
+   - Gửi ảnh dạng `image_url` base64 qua `{baseUrl}/chat/completions`, ép trả JSON chuẩn (`ten_mon`, `khoi_luong_g`, `kcal`, `protein_g`, `carb_g`, `fat_g`, `do_tin_cay`, `ghi_chu_sai_so`), mở form chỉnh sửa nhanh có quy đổi theo gram, tỷ lệ phần (`½`, `¾`, `100%`, `1,5×`) và ghi chú tiếng Việt (*ít dầu, nửa chén, bỏ da, ít cơm…*) trước khi lưu vào nhật ký.
+   - Khi offline/chưa có key/lỗi API: báo rõ mã lỗi HTTP, giữ ảnh đối chiếu và mở sẵn form nhập tay hoặc nút chọn nhanh từ 189 món HFI.
 
 3. **Tập luyện (Workout · PT Nguyễn Công & HFI)**
    - **Kho 167 bài tập chuẩn HFI** chia đủ **9 nhóm**, **2 bộ lịch mẫu** (PPL 6 buổi & PT Nguyễn Công 4 buổi), log sets/reps/RPE/RIR/Tempo/Đánh giá tạ (`Nhẹ`/`Vừa`/`Nặng`), Progressive Overload, Máy tính RPE/%1RM và Đồng hồ nghỉ Web Audio API.

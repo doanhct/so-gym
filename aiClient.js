@@ -1,18 +1,24 @@
-// ai_service.js — Quản lý Gemini API key cục bộ, gọi trực tiếp Gemini REST API,
-// nén ảnh phía client (max 1024px, JPEG ~0.75), parse JSON macro món ăn & quy đổi theo ghi chú/gram.
+// aiClient.js — Client gọi AI theo chuẩn OpenAI-compatible (/chat/completions)
+// Hỗ trợ lưu cục bộ 3 cấu hình trong localStorage (Base URL, API Key, Model Name),
+// gửi text (AI Coach) & gửi ảnh base64 dạng image_url (Chụp ảnh đoán Macro),
+// nén ảnh phía client (maxWidth 1024px, JPEG ~0.75) và hiển thị rõ mã lỗi HTTP (401/404/429/CORS/Offline).
 
 import { round, parseNum } from './logic.js';
 
-const KEY_STORAGE = 'soGym.ai.geminiKey.v1';
-const MODEL_STORAGE = 'soGym.ai.geminiModel.v1';
+const BASE_URL_STORAGE = 'soGym.ai.baseUrl.v1';
+const KEY_STORAGE = 'soGym.ai.apiKey.v1';
+const MODEL_STORAGE = 'soGym.ai.modelName.v1';
+const LEGACY_KEY_STORAGE = 'soGym.ai.geminiKey.v1';
 
-export const AI_MODELS = [
-  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Khuyên dùng)' },
-  { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite (Nhanh, tiết kiệm)' },
-  { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
+export const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai';
+export const DEFAULT_MODEL_NAME = 'gemini-2.5-flash';
+
+export const AI_PRESETS = [
+  { id: 'gemini', label: 'Gemini (OpenAI)', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash' },
+  { id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+  { id: 'openrouter', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'google/gemini-2.5-flash' },
+  { id: 'groq', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', model: 'meta-llama/llama-4-scout-17b-16e-instruct' },
 ];
-
-export const DEFAULT_AI_MODEL = 'gemini-2.5-flash';
 
 function safeStorage() {
   try {
@@ -22,42 +28,96 @@ function safeStorage() {
   }
 }
 
+/* ========================================================================
+   1. Quản lý cấu hình cục bộ (localStorage — KHÔNG xuất vào Backup JSON)
+   ======================================================================== */
+
+export function getBaseUrl() {
+  const s = safeStorage();
+  if (!s) return DEFAULT_BASE_URL;
+  const saved = (s.getItem(BASE_URL_STORAGE) || '').trim();
+  return saved || DEFAULT_BASE_URL;
+}
+
+export function setBaseUrl(url) {
+  const s = safeStorage();
+  if (!s) return false;
+  const clean = String(url || '').trim();
+  if (!clean) s.removeItem(BASE_URL_STORAGE);
+  else s.setItem(BASE_URL_STORAGE, clean);
+  return true;
+}
+
 export function getApiKey() {
   const s = safeStorage();
-  return s ? (s.getItem(KEY_STORAGE) || '').trim() : '';
+  if (!s) return '';
+  const cur = (s.getItem(KEY_STORAGE) || '').trim();
+  if (cur) return cur;
+  // Di trú nhẹ key cũ (v2.2.0) sang khóa chuẩn mới nếu có
+  const legacy = (s.getItem(LEGACY_KEY_STORAGE) || '').trim();
+  if (legacy) {
+    s.setItem(KEY_STORAGE, legacy);
+    s.removeItem(LEGACY_KEY_STORAGE);
+    return legacy;
+  }
+  return '';
 }
 
 export function setApiKey(key) {
   const s = safeStorage();
   if (!s) return false;
   const clean = String(key || '').trim();
-  if (!clean) {
-    s.removeItem(KEY_STORAGE);
-    return true;
-  }
-  s.setItem(KEY_STORAGE, clean);
+  s.removeItem(LEGACY_KEY_STORAGE);
+  if (!clean) s.removeItem(KEY_STORAGE);
+  else s.setItem(KEY_STORAGE, clean);
   return true;
 }
 
 export function clearApiKey() {
   const s = safeStorage();
-  if (s) s.removeItem(KEY_STORAGE);
+  if (!s) return;
+  s.removeItem(KEY_STORAGE);
+  s.removeItem(LEGACY_KEY_STORAGE);
 }
 
 export function hasApiKey() {
-  return getApiKey().length >= 10;
+  return getApiKey().length > 0;
 }
 
-export function getAiModel() {
+export function getModelName() {
   const s = safeStorage();
-  const saved = s ? s.getItem(MODEL_STORAGE) : null;
-  return AI_MODELS.some((m) => m.id === saved) ? saved : DEFAULT_AI_MODEL;
+  if (!s) return DEFAULT_MODEL_NAME;
+  const saved = (s.getItem(MODEL_STORAGE) || '').trim();
+  return saved || DEFAULT_MODEL_NAME;
 }
 
-export function setAiModel(modelId) {
+export function setModelName(model) {
   const s = safeStorage();
-  if (!s) return;
-  if (AI_MODELS.some((m) => m.id === modelId)) s.setItem(MODEL_STORAGE, modelId);
+  if (!s) return false;
+  const clean = String(model || '').trim();
+  if (!clean) s.removeItem(MODEL_STORAGE);
+  else s.setItem(MODEL_STORAGE, clean);
+  return true;
+}
+
+export function getAiConfig() {
+  return {
+    baseUrl: getBaseUrl(),
+    apiKey: getApiKey(),
+    modelName: getModelName(),
+  };
+}
+
+export function saveAiConfig({ baseUrl, apiKey, modelName }) {
+  if (baseUrl !== undefined) setBaseUrl(baseUrl);
+  if (apiKey !== undefined) setApiKey(apiKey);
+  if (modelName !== undefined) setModelName(modelName);
+  return getAiConfig();
+}
+
+export function isAiConfigured() {
+  const { baseUrl, apiKey, modelName } = getAiConfig();
+  return Boolean(baseUrl && apiKey && modelName);
 }
 
 export function isOnline() {
@@ -67,105 +127,173 @@ export function isOnline() {
 
 export function maskApiKey(key) {
   const k = String(key || '').trim();
-  if (k.length <= 8) return k ? '••••••••' : '';
+  if (!k) return '';
+  if (k.length <= 8) return '••••••••';
   return `${k.slice(0, 6)}••••••${k.slice(-4)}`;
 }
 
 /* ========================================================================
-   Gọi trực tiếp Google Gemini REST API (không qua server trung gian)
+   2. Chuẩn hóa Endpoint {baseUrl}/chat/completions & gọi OpenAI-compatible
    ======================================================================== */
+
+export function buildChatCompletionsUrl(baseUrl) {
+  const raw = String(baseUrl || '').trim();
+  if (!raw) throw new AiApiError('INVALID_URL', 'Chưa nhập Base URL (Endpoint).');
+  if (!/^https?:\/\//i.test(raw)) {
+    throw new AiApiError('INVALID_URL', 'Base URL phải bắt đầu bằng https:// hoặc http://.');
+  }
+  const stripped = raw.replace(/\/+$/, '');
+  if (/\/chat\/completions$/i.test(stripped)) return stripped;
+  return `${stripped}/chat/completions`;
+}
 
 export class AiApiError extends Error {
   constructor(code, message, status = 0) {
     super(message);
     this.name = 'AiApiError';
-    this.code = code; // 'OFFLINE' | 'NO_KEY' | 'INVALID_KEY' | 'QUOTA_EXCEEDED' | 'MODEL_NOT_FOUND' | 'TIMEOUT' | 'BAD_RESPONSE' | 'NETWORK'
+    this.code = code; // 'OFFLINE' | 'NO_KEY' | 'INVALID_URL' | 'HTTP_401' | 'HTTP_403' | 'HTTP_404' | 'HTTP_429' | 'HTTP_400' | 'HTTP_5XX' | 'CORS_OR_NETWORK' | 'TIMEOUT' | 'BAD_RESPONSE'
     this.status = status;
   }
 }
 
-async function fetchGemini({ apiKey, model, payload, timeoutMs = 25000 }) {
+function extractAssistantText(data) {
+  const msg = data?.choices?.[0]?.message;
+  if (!msg) return '';
+  if (typeof msg.content === 'string') return msg.content.trim();
+  if (Array.isArray(msg.content)) {
+    return msg.content
+      .map((part) => (typeof part === 'string' ? part : part?.text || ''))
+      .join('')
+      .trim();
+  }
+  return '';
+}
+
+export async function callChatCompletions({
+  baseUrl,
+  apiKey,
+  modelName,
+  messages,
+  temperature = 0.4,
+  maxTokens = 450,
+  timeoutMs = 25000,
+}) {
   if (!isOnline()) {
-    throw new AiApiError('OFFLINE', 'Thiết bị đang ngoại tuyến (Offline).');
+    throw new AiApiError('OFFLINE', 'Mất mạng (Offline) — không thể gửi yêu cầu tới API.');
   }
-  const key = (apiKey || getApiKey()).trim();
+  const cfg = getAiConfig();
+  const key = (apiKey !== undefined ? String(apiKey) : cfg.apiKey).trim();
+  const mdl = (modelName !== undefined ? String(modelName) : cfg.modelName).trim();
+  const endpoint = buildChatCompletionsUrl(baseUrl !== undefined ? baseUrl : cfg.baseUrl);
+
   if (!key) {
-    throw new AiApiError('NO_KEY', 'Chưa cấu hình Gemini API key trong Cài đặt.');
+    throw new AiApiError('NO_KEY', 'Chưa nhập API Key trong mục Cài đặt.');
   }
-  const mdl = model || getAiModel();
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mdl)}:generateContent?key=${encodeURIComponent(key)}`;
+  if (!mdl) {
+    throw new AiApiError('INVALID_URL', 'Chưa nhập Model Name trong mục Cài đặt.');
+  }
 
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
 
   let res;
   try {
-    res = await fetch(url, {
+    res = await fetch(endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${key}`,
+      },
+      body: JSON.stringify({
+        model: mdl,
+        messages,
+        temperature,
+        max_tokens: maxTokens,
+      }),
       signal: ctrl?.signal,
     });
   } catch (err) {
     if (timer) clearTimeout(timer);
     if (err?.name === 'AbortError') {
-      throw new AiApiError('TIMEOUT', 'Kết nối Gemini API quá thời gian chờ. Vui lòng thử lại.');
+      throw new AiApiError('TIMEOUT', 'Hết thời gian chờ (Timeout) — máy chủ API phản hồi quá chậm.');
     }
-    throw new AiApiError('NETWORK', 'Không thể kết nối tới Gemini API (mạng yếu hoặc bị chặn).');
+    throw new AiApiError(
+      'CORS_OR_NETWORK',
+      'Lỗi mạng hoặc bị chặn CORS (Failed to fetch) — kiểm tra Base URL, kết nối mạng hoặc chính sách CORS của endpoint.',
+    );
   } finally {
     if (timer) clearTimeout(timer);
   }
 
   let data = null;
+  let rawBody = '';
   try {
-    data = await res.json();
+    rawBody = await res.text();
+    data = rawBody ? JSON.parse(rawBody) : null;
   } catch {
     data = null;
   }
 
   if (!res.ok) {
-    const apiMsg = data?.error?.message || '';
-    if (res.status === 400 && /api key|invalid/i.test(apiMsg)) {
-      throw new AiApiError('INVALID_KEY', 'Gemini API key không hợp lệ. Hãy kiểm tra lại trong Cài đặt.', res.status);
+    const apiMsg = data?.error?.message || data?.message || (rawBody && rawBody.length < 160 ? rawBody.trim() : '');
+    const detail = apiMsg ? ` (${apiMsg})` : '';
+    if (res.status === 401) {
+      throw new AiApiError('HTTP_401', `Lỗi HTTP 401: Sai API Key hoặc key đã hết hạn${detail}.`, 401);
     }
-    if (res.status === 401 || res.status === 403) {
-      throw new AiApiError('INVALID_KEY', 'API key bị từ chối hoặc chưa bật quyền Gemini API.', res.status);
-    }
-    if (res.status === 429) {
-      throw new AiApiError('QUOTA_EXCEEDED', 'Đã hết hạn mức (quota/rate limit) Gemini API.', res.status);
+    if (res.status === 403) {
+      throw new AiApiError('HTTP_403', `Lỗi HTTP 403: API Key bị từ chối quyền truy cập${detail}.`, 403);
     }
     if (res.status === 404) {
-      throw new AiApiError('MODEL_NOT_FOUND', `Model ${mdl} không khả dụng. Hãy thử đổi model trong Cài đặt.`, res.status);
+      throw new AiApiError('HTTP_404', `Lỗi HTTP 404: Sai Base URL hoặc sai Model Name "${mdl}"${detail}.`, 404);
     }
-    throw new AiApiError('NETWORK', apiMsg ? `Lỗi Gemini API (${res.status}): ${apiMsg}` : `Lỗi Gemini API (${res.status}).`, res.status);
+    if (res.status === 429) {
+      throw new AiApiError('HTTP_429', `Lỗi HTTP 429: Hết quota hoặc vượt giới hạn tốc độ API${detail}.`, 429);
+    }
+    if (res.status === 400) {
+      throw new AiApiError('HTTP_400', `Lỗi HTTP 400: Yêu cầu không hợp lệ (kiểm tra Model Name / hỗ trợ ảnh)${detail}.`, 400);
+    }
+    if (res.status >= 500) {
+      throw new AiApiError('HTTP_5XX', `Lỗi HTTP ${res.status}: Máy chủ API đang gặp sự cố${detail}.`, res.status);
+    }
+    throw new AiApiError(`HTTP_${res.status}`, `Lỗi HTTP ${res.status}${detail}.`, res.status);
   }
 
-  const text = data?.candidates?.[0]?.content?.parts
-    ?.map((p) => p.text || '')
-    .join('')
-    .trim();
-
+  const text = extractAssistantText(data);
   if (!text) {
-    const finish = data?.candidates?.[0]?.finishReason;
-    throw new AiApiError('BAD_RESPONSE', finish ? `Gemini không trả nội dung (${finish}).` : 'Phản hồi Gemini trống.');
+    throw new AiApiError('BAD_RESPONSE', 'HTTP 200 nhưng phản hồi từ API không có nội dung (choices[0].message.content trống).', 200);
   }
-  return { text, model: mdl };
+  return { text, model: data?.model || mdl, status: res.status };
 }
 
-export async function callGeminiCoach({ apiKey, model, systemPrompt, userPrompt }) {
-  const payload = {
-    systemInstruction: { parts: [{ text: systemPrompt }] },
-    contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-    generationConfig: {
-      temperature: 0.4,
-      maxOutputTokens: 450,
-    },
-  };
-  return fetchGemini({ apiKey, model, payload, timeoutMs: 22000 });
+export async function callAiCoachText({ baseUrl, apiKey, modelName, systemPrompt, userPrompt }) {
+  return callChatCompletions({
+    baseUrl,
+    apiKey,
+    modelName,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt },
+    ],
+    temperature: 0.4,
+    maxTokens: 450,
+    timeoutMs: 24000,
+  });
+}
+
+export async function testAiConnection({ baseUrl, apiKey, modelName } = {}) {
+  return callChatCompletions({
+    baseUrl,
+    apiKey,
+    modelName,
+    messages: [{ role: 'user', content: 'Trả lời đúng 1 chữ: OK' }],
+    temperature: 0,
+    maxTokens: 16,
+    timeoutMs: 15000,
+  });
 }
 
 /* ========================================================================
-   Nén ảnh phía client (Canvas maxWidth 1024px, JPEG ~0.75)
+   3. Nén ảnh phía client (Canvas maxWidth 1024px, JPEG ~0.75)
    ======================================================================== */
 
 export async function compressImageFile(file, { maxWidth = 1024, quality = 0.75 } = {}) {
@@ -233,7 +361,7 @@ export async function compressImageFile(file, { maxWidth = 1024, quality = 0.75 
 }
 
 /* ========================================================================
-   Chụp ảnh đoán Macro: Gemini Vision JSON + parse & quy đổi ghi chú
+   4. Chụp ảnh đoán Macro (gửi image_url base64 chuẩn OpenAI-compatible)
    ======================================================================== */
 
 const FOOD_JSON_PROMPT = `Bạn là chuyên gia dinh dưỡng thể hình Việt Nam (chuẩn HFI & ĐH Y khoa PNT).
@@ -287,44 +415,52 @@ export function parseFoodMacroJson(rawText) {
   const fromMacro = Math.round(protein_g * 4 + carb_g * 4 + fat_g * 9);
   if (kcal === 0 && fromMacro > 0) kcal = fromMacro;
 
-  const rawConf = String(obj.do_tin_cay ?? obj.confidence ?? 'trung_binh').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const rawConf = String(obj.do_tin_cay ?? obj.confidence ?? 'trung_binh')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
   let do_tin_cay = 'trung_binh';
   if (/cao|high|^[89]\d|^100/.test(rawConf)) do_tin_cay = 'cao';
   else if (/thap|low|^[1-4]\d/.test(rawConf)) do_tin_cay = 'thap';
 
-  const ghi_chu_sai_so = String(obj.ghi_chu_sai_so || obj.note || 'Ước lượng từ ảnh có thể chênh ±15–20% tùy dầu ăn và khẩu phần thực tế.').trim().slice(0, 260);
+  const ghi_chu_sai_so = String(
+    obj.ghi_chu_sai_so || obj.note || 'Ước lượng từ ảnh có thể chênh ±15–20% tùy dầu ăn và khẩu phần thực tế.',
+  )
+    .trim()
+    .slice(0, 260);
 
   return { ten_mon, khoi_luong_g, kcal, protein_g, carb_g, fat_g, do_tin_cay, ghi_chu_sai_so };
 }
 
-export async function analyzeFoodImage({ apiKey, model, base64, mimeType = 'image/jpeg', note = '' }) {
+export async function analyzeFoodImage({ baseUrl, apiKey, modelName, base64, mimeType = 'image/jpeg', note = '' }) {
   const userText = note && note.trim()
     ? `${FOOD_JSON_PROMPT}\n\nGhi chú thêm từ người dùng (ưu tiên điều chỉnh theo ghi chú này): "${note.trim()}"`
     : FOOD_JSON_PROMPT;
 
-  const payload = {
-    contents: [
+  const imageUrl = base64.startsWith('data:') ? base64 : `data:${mimeType};base64,${base64}`;
+  const res = await callChatCompletions({
+    baseUrl,
+    apiKey,
+    modelName,
+    messages: [
       {
         role: 'user',
-        parts: [
-          { text: userText },
-          { inline_data: { mime_type: mimeType, data: base64 } },
+        content: [
+          { type: 'text', text: userText },
+          { type: 'image_url', image_url: { url: imageUrl } },
         ],
       },
     ],
-    generationConfig: {
-      temperature: 0.2,
-      maxOutputTokens: 420,
-      responseMimeType: 'application/json',
-    },
-  };
+    temperature: 0.2,
+    maxTokens: 450,
+    timeoutMs: 30000,
+  });
 
-  const res = await fetchGemini({ apiKey, model, payload, timeoutMs: 28000 });
   return { ...parseFoodMacroJson(res.text), model: res.model };
 }
 
 /* ========================================================================
-   Quy đổi nhanh Macro theo gram / tỷ lệ / ghi chú tiếng Việt (Offline 100%)
+   5. Quy đổi nhanh Macro theo gram / tỷ lệ / ghi chú tiếng Việt (Offline 100%)
    ======================================================================== */
 
 export function scaleMacroByRatio(base, ratio) {
@@ -369,7 +505,6 @@ export function applyQuickNoteAdjustment(base, noteText) {
   };
   const applied = [];
 
-  // 1. Tỷ lệ tổng phần ăn (nửa chén / nửa phần / 1/2 / 3/4 / 1.5 phần / 2 phần / phần trăm)
   let portionRatio = null;
   if (/\b(nua chen|nua bat|nua phan|nua dia|an nua|1\/2|0[.,]5\s*(phan|chen|bat))\b/.test(n)) {
     portionRatio = 0.5;
@@ -403,7 +538,6 @@ export function applyQuickNoteAdjustment(base, noteText) {
     out = scaleMacroByRatio(out, portionRatio);
   }
 
-  // 2. Điều chỉnh dầu mỡ / sốt / bỏ da
   if (/\b(khong dau|0 dau|luoc|hap|khong mo)\b/.test(n)) {
     out.fat_g = round(out.fat_g * 0.55, 1);
     applied.push('Không dầu/hấp (−45% Fat)');
@@ -428,7 +562,6 @@ export function applyQuickNoteAdjustment(base, noteText) {
     applied.push(k < 0.8 ? 'Không sốt (−28% Fat, −8% Carb)' : 'Ít sốt (−15% Fat)');
   }
 
-  // 3. Điều chỉnh cơm / tinh bột / thịt
   if (/\b(it com|it bun|it pho|it banh|bot com)\b/.test(n)) {
     out.carb_g = round(out.carb_g * 0.65, 1);
     out.khoi_luong_g = Math.max(30, Math.round(out.khoi_luong_g * 0.85));
@@ -452,7 +585,6 @@ export function applyQuickNoteAdjustment(base, noteText) {
     applied.push('Thêm 1 trứng (+6.5g Đạm, +5g Fat)');
   }
 
-  // Tính lại kcal đồng bộ với macro sau khi chỉnh từng thành phần
   if (applied.length > 0 && (applied.length > 1 || portionRatio === null)) {
     out.kcal = Math.round(out.protein_g * 4 + out.carb_g * 4 + out.fat_g * 9);
   }

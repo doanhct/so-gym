@@ -1,17 +1,19 @@
-// tests/ai.test.mjs — Kiểm thử đơn vị cho Offline Playbook (96 kịch bản), AI Coach Lai,
-// Copy Prompt, parse JSON ảnh món ăn và bộ quy đổi nhanh theo gram / ghi chú tiếng Việt.
+// tests/ai.test.mjs — Kiểm thử đơn vị cho offlineCoachPlaybook.js (96 kịch bản),
+// aiClient.js chuẩn OpenAI-compatible (/chat/completions, Bearer auth, text & image_url base64, lỗi HTTP 401/404/429),
+// AI Coach Lai, Copy Prompt, parse JSON ảnh và quy đổi macro tiếng Việt.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { OFFLINE_PLAYBOOK, PLAYBOOK_TAGS, PLAYBOOK_COUNT } from '../ai_playbook.js';
+import { OFFLINE_PLAYBOOK, PLAYBOOK_TAGS, PLAYBOOK_COUNT } from '../offlineCoachPlaybook.js';
 import {
+  buildChatCompletionsUrl,
   parseFoodMacroJson,
   scaleMacroByRatio,
   scaleMacroByGrams,
   applyQuickNoteAdjustment,
   maskApiKey,
-} from '../ai_service.js';
-import { buildCoachContext, evaluateOfflinePlaybook, buildCopyPrompt, runAiCoach } from '../ai_coach.js';
+} from '../aiClient.js';
+import { buildCoachContext, evaluateOfflinePlaybook, runAiCoach } from '../ai_coach.js';
 import { defaultSettings } from '../db.js';
 
 function makeBaseState(overrides = {}) {
@@ -30,6 +32,14 @@ function makeBaseState(overrides = {}) {
     ...overrides,
   };
 }
+
+test('aiClient: buildChatCompletionsUrl xử lý đúng có/không có dấu "/" ở cuối', () => {
+  assert.equal(buildChatCompletionsUrl('https://api.openai.com/v1'), 'https://api.openai.com/v1/chat/completions');
+  assert.equal(buildChatCompletionsUrl('https://api.openai.com/v1/'), 'https://api.openai.com/v1/chat/completions');
+  assert.equal(buildChatCompletionsUrl('https://generativelanguage.googleapis.com/v1beta/openai///'), 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions');
+  assert.equal(buildChatCompletionsUrl('https://proxy.example.com/v1/chat/completions/'), 'https://proxy.example.com/v1/chat/completions');
+  assert.throws(() => buildChatCompletionsUrl('api.openai.com/v1'), /https?:\/\//);
+});
 
 test('Offline Advice Playbook: >= 90 kịch bản độc lập, ID không trùng, đủ mọi tag yêu cầu', () => {
   assert.ok(PLAYBOOK_COUNT >= 90, `Cần >= 90 kịch bản, thực tế ${PLAYBOOK_COUNT}`);
@@ -50,7 +60,6 @@ test('Offline Advice Playbook: >= 90 kịch bản độc lập, ID không trùng
 
 test('AI Coach Offline: phát hiện ăn xả / vượt kcal-carb-fat & thiếu protein', () => {
   const st = makeBaseState();
-  // Kịch bản 1: ăn xả buffet vượt sâu calo + carb + fat
   const bingeLogs = [
     { date: '2026-12-31', meal: 'lunch', name: 'Lẩu nướng buffet', grams: 1, unit: 'serving', kcal: 1650, p: 60, c: 160, f: 85, fiber: 6 },
     { date: '2026-12-31', meal: 'dinner', name: 'Trà sữa trân châu + bánh', grams: 1, unit: 'serving', kcal: 1300, p: 20, c: 195, f: 45, fiber: 3 },
@@ -59,7 +68,6 @@ test('AI Coach Offline: phát hiện ăn xả / vượt kcal-carb-fat & thiếu 
   const mBinge = evaluateOfflinePlaybook(ctxBinge, { limit: 4 });
   assert.ok(mBinge.some((r) => r.id === 'nut_binge_heavy' || r.tag === 'binge'), 'Phải nhận diện xả bữa/vượt calo');
 
-  // Kịch bản 2: thiếu protein nghiêm trọng khi siết mỡ
   const lowProtLogs = [
     { date: '2026-12-31', meal: 'breakfast', name: 'Bánh mì không', grams: 150, unit: '100g', kcal: 420, p: 12, c: 82, f: 4, fiber: 3 },
     { date: '2026-12-31', meal: 'lunch', name: 'Cơm rau luộc', grams: 400, unit: '100g', kcal: 560, p: 14, c: 115, f: 5, fiber: 8 },
@@ -70,7 +78,7 @@ test('AI Coach Offline: phát hiện ăn xả / vượt kcal-carb-fat & thiếu 
   assert.ok(mProt.some((r) => r.id === 'nut_protein_critical' || r.id === 'nut_protein_cut_risk'), 'Phải cảnh báo thiếu đạm');
 });
 
-test('AI Coach Offline: phát hiện tụt rep đột ngột, RPE nhảy vọt, tempo lệch & ego lifting', () => {
+test('AI Coach Offline: phát hiện tụt rep đột ngột, RPE nhảy vọt, tempo lệch & ngủ kém', () => {
   const prevSession = {
     id: 's1',
     date: '2026-12-24',
@@ -128,7 +136,7 @@ test('AI Coach Offline: phân biệt cân nhảy đột ngột (Nước vs Mỡ)
   assert.ok(res.copyPrompt.includes('Tối đa 5–7 dòng'));
 });
 
-test('Parse JSON ảnh món ăn từ Gemini & quy đổi nhanh theo gram / ghi chú tiếng Việt', () => {
+test('Parse JSON ảnh món ăn & quy đổi nhanh theo gram / ghi chú tiếng Việt', () => {
   const raw = '```json\n{"ten_mon":"Cơm tấm sườn bì chả","khoi_luong_g":420,"kcal":690,"protein_g":34,"carb_g":78,"fat_g":26,"do_tin_cay":"trung_binh","ghi_chu_sai_so":"Dầu mỡ hành và nước mắm có thể chênh ±15%"}\n```';
   const parsed = parseFoodMacroJson(raw);
   assert.equal(parsed.ten_mon, 'Cơm tấm sườn bì chả');
@@ -149,5 +157,5 @@ test('Parse JSON ảnh món ăn từ Gemini & quy đổi nhanh theo gram / ghi c
   assert.ok(adj.fat_g < half.fat_g, 'Ít dầu + bỏ da phải giảm Fat rõ rệt');
   assert.ok(adj.kcal < half.kcal, 'Kcal phải tự giảm đồng bộ theo Fat');
 
-  assert.equal(maskApiKey('AIzaSyABCDEF1234567890'), 'AIzaSy••••••7890');
+  assert.equal(maskApiKey('sk-proj-ABCDEF1234567890'), 'sk-pro••••••7890');
 });

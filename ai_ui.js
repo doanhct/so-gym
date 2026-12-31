@@ -1,16 +1,27 @@
 // ai_ui.js — Giao diện Obsidian Pro cho:
-// 1. Cài đặt Gemini API Key (Ẩn/Hiện, Lưu, Xóa, chọn Model, chỉ lưu cục bộ)
-// 2. AI Coach Lai Online/Offline (Tự gom log tập + macro, gọi Gemini hoặc Offline Playbook 96 kịch bản + Copy Prompt)
-// 3. Chụp ảnh đoán Macro (Camera sau iPhone, nén 1024px/0.75, form chỉnh nhanh theo ghi chú/gram + Fallback Offline)
+// 1. Cài đặt AI chuẩn OpenAI-compatible (3 ô lưu cục bộ: Base URL, API Key có Ẩn/Hiện & Xóa, Model Name + Kiểm tra kết nối)
+// 2. AI Coach Lai Online/Offline (Tự gom log tập + macro, gọi /chat/completions hoặc rơi về offlineCoachPlaybook.js + Copy Prompt)
+// 3. Chụp ảnh đoán Macro (Camera sau iPhone, nén 1024px/0.75, gửi image_url base64, chỉnh nhanh theo ghi chú/gram + Fallback Offline)
 
 import * as L from './logic.js';
 import {
-  AI_MODELS,
-  getApiKey, setApiKey, clearApiKey, hasApiKey,
-  getAiModel, setAiModel, isOnline, maskApiKey,
-  compressImageFile, analyzeFoodImage,
-  scaleMacroByRatio, scaleMacroByGrams, applyQuickNoteAdjustment,
-} from './ai_service.js';
+  AI_PRESETS,
+  DEFAULT_BASE_URL,
+  DEFAULT_MODEL_NAME,
+  getAiConfig,
+  saveAiConfig,
+  clearApiKey,
+  isAiConfigured,
+  isOnline,
+  maskApiKey,
+  buildChatCompletionsUrl,
+  testAiConnection,
+  compressImageFile,
+  analyzeFoodImage,
+  scaleMacroByRatio,
+  scaleMacroByGrams,
+  applyQuickNoteAdjustment,
+} from './aiClient.js';
 import {
   COACH_QUICK_FLAGS, OFFLINE_PLAYBOOK, PLAYBOOK_TAGS,
   buildCoachContext, evaluateOfflinePlaybook, buildCopyPrompt, runAiCoach,
@@ -54,52 +65,92 @@ async function copyText(text) {
 }
 
 /* ========================================================================
-   1. CARD CÀI ĐẶT GEMINI API KEY (Tab Cài đặt)
+   1. CARD CÀI ĐẶT AI OPENAI-COMPATIBLE (3 Ô: Base URL · API Key · Model Name)
    ======================================================================== */
 
 export function renderAiSettingsCard() {
-  const key = getApiKey();
-  const saved = hasApiKey();
-  const model = getAiModel();
+  const cfg = getAiConfig();
+  const ready = isAiConfigured();
   const online = isOnline();
+  let previewEndpoint = '';
+  try {
+    previewEndpoint = buildChatCompletionsUrl(cfg.baseUrl);
+  } catch {
+    previewEndpoint = '';
+  }
 
   return `
     <section class="card" aria-labelledby="h-ai-settings">
       <div class="ai-head-row">
-        <h3 class="card-title" id="h-ai-settings" style="margin:0">AI Coach &amp; Quét ảnh (Gemini)</h3>
-        <span class="ai-pill ${saved ? (online ? 'online' : 'warn') : 'offline'}" id="ai-key-status">
-          ${saved ? (online ? 'Sẵn sàng Online' : 'Đã lưu · Offline') : 'Offline Playbook'}
+        <h3 class="card-title" id="h-ai-settings" style="margin:0">AI Coach &amp; Quét ảnh (OpenAI API)</h3>
+        <span class="ai-pill ${ready ? (online ? 'online' : 'warn') : 'offline'}" id="ai-key-status">
+          ${ready ? (online ? 'Sẵn sàng Online' : 'Đã lưu · Offline') : 'Offline Playbook'}
         </span>
       </div>
       <p class="muted small" style="margin:8px 0 12px">
-        Nhập Gemini API key cá nhân để bật phân tích trực tuyến và đoán macro từ ảnh món ăn. Khi không có key hoặc mất mạng, app tự chuyển sang bộ <b>${OFFLINE_PLAYBOOK.length} kịch bản Offline</b>.
+        Hỗ trợ mọi API chuẩn <b>OpenAI-compatible</b> (<code>/chat/completions</code>). Khi không có key, mất mạng hoặc lỗi API, app tự chuyển sang <b>${OFFLINE_PLAYBOOK.length} kịch bản Offline</b>.
       </p>
       <div class="stack">
-        <label class="field">
-          <span>Gemini API Key</span>
+        <div class="field">
+          <span>Điền nhanh Endpoint mẫu</span>
+          <div class="chip-row">
+            ${AI_PRESETS.map((p) => `<button type="button" class="chip" data-action="ai-preset" data-url="${esc(p.baseUrl)}" data-model="${esc(p.model)}">${esc(p.label)}</button>`).join('')}
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="ai-base-url-input">Base URL (Endpoint)</label>
+          <input type="url" id="ai-base-url-input" data-ai-field="baseUrl" value="${esc(cfg.baseUrl)}" placeholder="${esc(DEFAULT_BASE_URL)}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" inputmode="url">
+        </div>
+
+        <div class="field">
+          <label for="ai-api-key-input">API Key</label>
           <div class="key-input-wrap">
-            <input type="password" id="ai-api-key-input" value="${esc(key)}" placeholder="AIzaSy…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+            <input type="password" id="ai-api-key-input" data-ai-field="apiKey" value="${esc(cfg.apiKey)}" placeholder="sk-… hoặc AIzaSy…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
             <button type="button" class="icon-btn" id="btn-toggle-key" data-action="toggle-api-key" aria-label="Hiện hoặc ẩn API key" aria-pressed="false">${icon('eye')}</button>
           </div>
-        </label>
-        <div class="btn-row">
-          <button type="button" class="btn primary" id="btn-save-api-key" data-action="save-api-key">Lưu key</button>
-          <button type="button" class="btn danger" id="btn-clear-api-key" data-action="clear-api-key" ${key ? '' : 'disabled'}>Xóa key</button>
         </div>
-        <label class="field">
-          <span>Model Gemini</span>
-          <select id="ai-model-select" data-change="ai-model">
-            ${AI_MODELS.map((m) => `<option value="${esc(m.id)}" ${m.id === model ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}
-          </select>
-        </label>
+
+        <div class="field">
+          <label for="ai-model-name-input">Model Name</label>
+          <input type="text" id="ai-model-name-input" data-ai-field="modelName" value="${esc(cfg.modelName)}" placeholder="${esc(DEFAULT_MODEL_NAME)}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+        </div>
+
+        <div class="btn-row">
+          <button type="button" class="btn primary" id="btn-save-api-key" data-action="save-api-key">Lưu cấu hình</button>
+          <button type="button" class="btn" id="btn-test-ai" data-action="test-ai-api">Kiểm tra</button>
+          <button type="button" class="btn danger" id="btn-clear-api-key" data-action="clear-api-key" ${cfg.apiKey ? '' : 'disabled'}>Xóa key</button>
+        </div>
+
+        <div id="ai-test-result" hidden></div>
+
         <p class="hint" id="ai-key-hint">
-          ${saved ? `Đang lưu cục bộ: <code>${esc(maskApiKey(key))}</code>. ` : ''}Key chỉ lưu trên thiết bị (localStorage), gọi thẳng tới Google Gemini và <b>không</b> xuất vào file sao lưu JSON.
+          ${cfg.apiKey ? `Key đang lưu: <code>${esc(maskApiKey(cfg.apiKey))}</code> · ` : ''}${previewEndpoint ? `Endpoint gọi: <code>${esc(previewEndpoint)}</code>. ` : ''}Lưu cục bộ trong <code>localStorage</code> và <b>không</b> xuất kèm file sao lưu JSON.
         </p>
       </div>
     </section>`;
 }
 
-export function handleAiSettingsAction(action, { toast, renderSettings }) {
+function readAiInputsFromDom() {
+  const baseUrl = (document.querySelector('#ai-base-url-input')?.value || '').trim();
+  const apiKey = (document.querySelector('#ai-api-key-input')?.value || '').trim();
+  const modelName = (document.querySelector('#ai-model-name-input')?.value || '').trim();
+  return { baseUrl, apiKey, modelName };
+}
+
+export function handleAiFieldAutoSave(inputEl) {
+  const field = inputEl?.dataset?.aiField;
+  if (!field) return false;
+  const val = (inputEl.value || '').trim();
+  if (field === 'baseUrl' && val) saveAiConfig({ baseUrl: val });
+  else if (field === 'modelName' && val) saveAiConfig({ modelName: val });
+  else if (field === 'apiKey') saveAiConfig({ apiKey: val });
+  const clearBtn = document.querySelector('#btn-clear-api-key');
+  if (clearBtn && field === 'apiKey') clearBtn.disabled = !val;
+  return true;
+}
+
+export async function handleAiSettingsAction(action, el, { toast, renderSettings }) {
   if (action === 'toggle-api-key') {
     const inp = document.querySelector('#ai-api-key-input');
     const btn = document.querySelector('#btn-toggle-key');
@@ -110,37 +161,93 @@ export function handleAiSettingsAction(action, { toast, renderSettings }) {
     btn.innerHTML = icon(show ? 'eye-off' : 'eye');
     return true;
   }
-  if (action === 'save-api-key') {
-    const inp = document.querySelector('#ai-api-key-input');
-    const val = (inp?.value || '').trim();
-    if (!val) {
-      toast('Nhập Gemini API key trước khi lưu', 'error');
-      inp?.focus();
-      return true;
-    }
-    if (val.length < 10) {
-      toast('API key quá ngắn, vui lòng kiểm tra lại', 'error');
-      inp?.focus();
-      return true;
-    }
-    setApiKey(val);
-    renderSettings();
-    toast('Đã lưu Gemini API key cục bộ', 'success');
+
+  if (action === 'ai-preset') {
+    const url = el?.dataset?.url || DEFAULT_BASE_URL;
+    const model = el?.dataset?.model || DEFAULT_MODEL_NAME;
+    const urlInp = document.querySelector('#ai-base-url-input');
+    const modelInp = document.querySelector('#ai-model-name-input');
+    if (urlInp) urlInp.value = url;
+    if (modelInp) modelInp.value = model;
+    saveAiConfig({ baseUrl: url, modelName: model });
+    toast(`Đã điền mẫu ${el?.textContent?.trim() || 'API'}`, 'success');
     return true;
   }
+
+  if (action === 'save-api-key') {
+    const { baseUrl, apiKey, modelName } = readAiInputsFromDom();
+    if (!baseUrl) {
+      toast('Vui lòng nhập Base URL (Endpoint)', 'error');
+      document.querySelector('#ai-base-url-input')?.focus();
+      return true;
+    }
+    try {
+      buildChatCompletionsUrl(baseUrl);
+    } catch (err) {
+      toast(err.message, 'error');
+      document.querySelector('#ai-base-url-input')?.focus();
+      return true;
+    }
+    if (!modelName) {
+      toast('Vui lòng nhập Model Name', 'error');
+      document.querySelector('#ai-model-name-input')?.focus();
+      return true;
+    }
+    if (!apiKey) {
+      saveAiConfig({ baseUrl, modelName });
+      renderSettings();
+      toast('Đã lưu Base URL & Model (chưa có API Key → dùng Offline)', 'success');
+      return true;
+    }
+    saveAiConfig({ baseUrl, apiKey, modelName });
+    renderSettings();
+    toast('Đã lưu cấu hình AI cục bộ', 'success');
+    return true;
+  }
+
   if (action === 'clear-api-key') {
-    if (!getApiKey()) return true;
     clearApiKey();
     renderSettings();
     toast('Đã xóa API key khỏi thiết bị');
     return true;
   }
-  return false;
-}
 
-export function handleAiModelChange(val, toast) {
-  setAiModel(val);
-  toast(`Đã chọn model ${val}`, 'success');
+  if (action === 'test-ai-api') {
+    const { baseUrl, apiKey, modelName } = readAiInputsFromDom();
+    const box = document.querySelector('#ai-test-result');
+    const btn = document.querySelector('#btn-test-ai');
+    if (!apiKey) {
+      toast('Nhập API Key trước khi kiểm tra kết nối', 'error');
+      document.querySelector('#ai-api-key-input')?.focus();
+      return true;
+    }
+    saveAiConfig({ baseUrl: baseUrl || DEFAULT_BASE_URL, apiKey, modelName: modelName || DEFAULT_MODEL_NAME });
+    if (btn) btn.disabled = true;
+    if (box) {
+      box.hidden = false;
+      box.className = 'ai-status-bar';
+      box.innerHTML = `<span class="ai-dot"></span><span>Đang kiểm tra kết nối tới <code>${esc(baseUrl)}</code>…</span>`;
+    }
+    try {
+      const res = await testAiConnection({ baseUrl, apiKey, modelName });
+      if (box) {
+        box.className = 'ai-status-bar online';
+        box.innerHTML = `<span class="ai-dot"></span><span>Kết nối thành công (HTTP ${res.status || 200}) · Model: <b>${esc(res.model)}</b></span>`;
+      }
+      toast('Kết nối API thành công!', 'success');
+    } catch (err) {
+      if (box) {
+        box.className = 'ai-status-bar danger';
+        box.innerHTML = `<span class="ai-dot"></span><span>${esc(err?.message || 'Kết nối thất bại')}</span>`;
+      }
+      toast(err?.status ? `Lỗi HTTP ${err.status}` : 'Kết nối API thất bại', 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+    return true;
+  }
+
+  return false;
 }
 
 /* ========================================================================
@@ -184,7 +291,8 @@ export async function openAiCoachSheet({ sheet, state, db, toast, onGoSettings }
   let loading = false;
 
   const initialCtx = buildCoachContext(state, todayLogs);
-  const canOnline = isOnline() && hasApiKey();
+  const cfg = getAiConfig();
+  const canOnline = isOnline() && isAiConfigured();
 
   const renderContextStrip = (ctx) => {
     const wTxt = ctx.workout.hasRecent
@@ -207,7 +315,7 @@ export async function openAiCoachSheet({ sheet, state, db, toast, onGoSettings }
     if (loading) {
       return `<div class="ai-loading" id="ai-coach-loading">
         <span class="ai-spinner" aria-hidden="true"></span>
-        <div><strong>Đang phân tích dữ liệu với Gemini…</strong><small>Đọc log tập, macro hôm nay và biến động cân nặng</small></div>
+        <div><strong>Đang phân tích dữ liệu với AI…</strong><small>Gọi ${esc(getAiConfig().modelName)} kèm log tập, macro và cân nặng</small></div>
       </div>`;
     }
     const res = lastResult;
@@ -217,13 +325,13 @@ export async function openAiCoachSheet({ sheet, state, db, toast, onGoSettings }
     const isErrFallback = res.mode === 'offline_fallback';
 
     return `
-      <div class="ai-status-bar ${isOnlineRes ? 'online' : isErrFallback ? 'warn' : 'offline'}" id="ai-coach-mode">
+      <div class="ai-status-bar ${isOnlineRes ? 'online' : isErrFallback ? 'danger' : 'offline'}" id="ai-coach-mode">
         <span class="ai-dot"></span>
         <span>${esc(res.reasonText)}</span>
       </div>
       ${isOnlineRes
         ? `<div class="ai-online-card" id="ai-online-answer">
-            <div class="ai-online-head"><span>${icon('sparkle', 'sm')} Phân tích Gemini (${esc(res.model)})</span></div>
+            <div class="ai-online-head"><span>${icon('sparkle', 'sm')} Phân tích AI (${esc(res.model)})</span></div>
             ${formatAiLines(res.aiText)}
           </div>
           <details class="ai-pb-details">
@@ -233,10 +341,10 @@ export async function openAiCoachSheet({ sheet, state, db, toast, onGoSettings }
         : `<div class="stack" id="ai-offline-results">
             ${res.playbookMatches.map((r) => playbookCardHtml(r)).join('')}
           </div>`}
-      ${!hasApiKey()
+      ${!isAiConfigured()
         ? `<div class="ai-key-cta">
-            <span>Muốn AI phân tích trực tiếp bằng Gemini?</span>
-            <button type="button" class="chip" data-sa="go-settings">Nhập API key</button>
+            <span>Muốn AI phân tích trực tiếp qua API?</span>
+            <button type="button" class="chip" data-sa="go-settings">Cài đặt API</button>
           </div>`
         : ''}`;
   };
@@ -257,15 +365,14 @@ export async function openAiCoachSheet({ sheet, state, db, toast, onGoSettings }
       <div class="stack">${list.length ? list.map((r) => playbookCardHtml(r)).join('') : '<div class="list-empty">Không tìm thấy kịch bản phù hợp.</div>'}</div>`;
   };
 
-  // Khởi tạo ngay kết quả Offline Playbook để người dùng có lời khuyên tức thì (0ms)
   lastResult = {
     mode: 'offline',
     reason: canOnline ? 'ready_online' : !isOnline() ? 'offline' : 'no_key',
     reasonText: canOnline
-      ? `Sẵn sàng Online (${getAiModel()}) · Đang hiển thị gợi ý nhanh Offline bên dưới — bấm "Phân tích AI" để hỏi Gemini.`
+      ? `Sẵn sàng Online (${cfg.modelName}) · Đang hiển thị gợi ý nhanh Offline bên dưới — bấm "Phân tích AI" để gọi API.`
       : !isOnline()
         ? `Đang Offline — tự động chạy Offline Advice Playbook (${OFFLINE_PLAYBOOK.length} kịch bản).`
-        : `Chưa có Gemini API key — tự động chạy Offline Advice Playbook (${OFFLINE_PLAYBOOK.length} kịch bản).`,
+        : `Chưa có API Key — tự động chạy Offline Advice Playbook (${OFFLINE_PLAYBOOK.length} kịch bản).`,
     aiText: null,
     model: null,
     ctx: initialCtx,
@@ -294,7 +401,7 @@ export async function openAiCoachSheet({ sheet, state, db, toast, onGoSettings }
         </label>
         <div class="btn-row" style="margin:12px 0 14px">
           <button type="button" class="btn primary" data-sa="analyze" id="btn-ai-analyze">
-            ${icon('sparkle', 'sm')} ${canOnline ? 'Phân tích AI (Gemini)' : 'Cập nhật gợi ý Offline'}
+            ${icon('sparkle', 'sm')} ${canOnline ? 'Phân tích AI' : 'Cập nhật gợi ý Offline'}
           </button>
           <button type="button" class="btn" data-sa="copy-prompt" id="btn-copy-prompt">
             ${icon('copy', 'sm')} Copy Prompt
@@ -310,15 +417,16 @@ export async function openAiCoachSheet({ sheet, state, db, toast, onGoSettings }
       const noteInp = body.querySelector('#ai-coach-note');
 
       const refreshOfflinePreview = () => {
+        const curCfg = getAiConfig();
         const ctx = buildCoachContext(state, todayLogs, { flags: [...selectedFlags], note: customNote });
         lastResult = {
           mode: 'offline',
-          reason: isOnline() && hasApiKey() ? 'ready_online' : !isOnline() ? 'offline' : 'no_key',
-          reasonText: isOnline() && hasApiKey()
-            ? `Sẵn sàng Online (${getAiModel()}) · Bấm "Phân tích AI" để hỏi Gemini.`
+          reason: isOnline() && isAiConfigured() ? 'ready_online' : !isOnline() ? 'offline' : 'no_key',
+          reasonText: isOnline() && isAiConfigured()
+            ? `Sẵn sàng Online (${curCfg.modelName}) · Bấm "Phân tích AI" để gọi API.`
             : !isOnline()
               ? `Đang Offline — Offline Advice Playbook (${OFFLINE_PLAYBOOK.length} kịch bản).`
-              : `Chưa có API key — Offline Advice Playbook (${OFFLINE_PLAYBOOK.length} kịch bản).`,
+              : `Chưa có API Key — Offline Advice Playbook (${OFFLINE_PLAYBOOK.length} kịch bản).`,
           aiText: null,
           model: null,
           ctx,
@@ -378,15 +486,15 @@ export async function openAiCoachSheet({ sheet, state, db, toast, onGoSettings }
             loading = false;
             outEl.innerHTML = renderCoachResult();
           }
-          if (lastResult.mode === 'online') toast('Đã phân tích xong với Gemini', 'success');
-          else if (lastResult.mode === 'offline_fallback') toast('API lỗi — đã chuyển Offline Playbook', 'error');
+          if (lastResult.mode === 'online') toast('Đã phân tích xong với AI', 'success');
+          else if (lastResult.mode === 'offline_fallback') toast(lastResult.status ? `Lỗi HTTP ${lastResult.status} — đã dùng Offline Playbook` : 'API lỗi — đã chuyển Offline Playbook', 'error');
           else toast('Đã cập nhật gợi ý Offline', 'success');
         } else if (a === 'copy-prompt') {
           customNote = noteInp.value.trim();
           const ctx = buildCoachContext(state, todayLogs, { flags: [...selectedFlags], note: customNote });
           const promptText = buildCopyPrompt(ctx);
           const ok = await copyText(promptText);
-          toast(ok ? 'Đã copy Prompt — dán vào Gemini / Antigravity' : 'Không copy được tự động', ok ? 'success' : 'error');
+          toast(ok ? 'Đã copy Prompt — dán vào AI bất kỳ' : 'Không copy được tự động', ok ? 'success' : 'error');
         } else if (a === 'pb-tag') {
           pbTag = b.dataset.tag;
           renderPb();
@@ -411,8 +519,8 @@ const CONF_LABEL = {
 
 export function openFoodPhotoSheet({ sheet, state, db, uid, mealId = 'lunch', toast, onSaved, onOpenLocalPicker, onGoSettings }) {
   let meal = mealId;
-  let photo = null; // { dataUrl, base64, mimeType, width, height, origBytes, compBytes }
-  let baseMacro = null; // Kết quả gốc từ AI (để scale theo gram / tỷ lệ)
+  let photo = null;
+  let baseMacro = null;
   let form = {
     ten_mon: '',
     khoi_luong_g: 250,
@@ -424,11 +532,12 @@ export function openFoodPhotoSheet({ sheet, state, db, uid, mealId = 'lunch', to
     ghi_chu_sai_so: '',
     note: '',
   };
-  let statusBanner = null; // { cls: 'online'|'warn'|'offline'|'danger', text }
-  let stage = 'pick'; // 'pick' | 'loading' | 'edit'
+  let statusBanner = null;
+  let stage = 'pick';
 
   const renderBody = () => {
-    const canOnline = isOnline() && hasApiKey();
+    const cfg = getAiConfig();
+    const canOnline = isOnline() && isAiConfigured();
     const previewHtml = photo
       ? `<div class="photo-preview-card">
           <img src="${photo.dataUrl}" alt="Ảnh món ăn đã nén">
@@ -450,10 +559,10 @@ export function openFoodPhotoSheet({ sheet, state, db, uid, mealId = 'lunch', to
         <div class="ai-status-bar ${canOnline ? 'online' : 'offline'}" id="photo-mode-hint">
           <span class="ai-dot"></span>
           <span>${canOnline
-            ? `Sẵn sàng quét ảnh bằng ${esc(getAiModel())} (tự nén tối đa 1024px · JPEG 75%).`
+            ? `Sẵn sàng quét ảnh bằng ${esc(cfg.modelName)} (tự nén tối đa 1024px · JPEG 75%).`
             : !isOnline()
               ? 'Đang Offline — bạn vẫn có thể chụp ảnh làm đối chiếu rồi nhập tay hoặc chọn 189 món HFI.'
-              : 'Chưa có Gemini API key — chụp ảnh đối chiếu + nhập tay, hoặc thêm key trong Cài đặt.'}</span>
+              : 'Chưa cấu hình API Key — chụp ảnh đối chiếu + nhập tay, hoặc thêm key trong Cài đặt.'}</span>
         </div>
         <div class="photo-pick-grid">
           <button type="button" class="btn primary lg block" data-sa="pick-camera" id="btn-photo-camera">${icon('camera')} Chụp ảnh món ăn</button>
@@ -463,7 +572,7 @@ export function openFoodPhotoSheet({ sheet, state, db, uid, mealId = 'lunch', to
           <button type="button" class="btn ghost block" data-sa="manual-entry" id="btn-photo-manual">${icon('edit', 'sm')} Nhập macro thủ công</button>
           <button type="button" class="btn ghost block" data-sa="local-picker" id="btn-photo-local">${icon('search', 'sm')} Chọn nhanh từ ${state.foods.length} món HFI</button>
         </div>
-        ${!hasApiKey() ? `<div class="ai-key-cta"><span>Cần key để AI tự đoán món từ ảnh?</span><button type="button" class="chip" data-sa="go-settings">Cài đặt key</button></div>` : ''}`;
+        ${!isAiConfigured() ? `<div class="ai-key-cta"><span>Cần API Key để AI tự đoán món từ ảnh?</span><button type="button" class="chip" data-sa="go-settings">Cài đặt API</button></div>` : ''}`;
     }
 
     if (stage === 'loading') {
@@ -473,11 +582,10 @@ export function openFoodPhotoSheet({ sheet, state, db, uid, mealId = 'lunch', to
         ${previewHtml}
         <div class="ai-loading" id="photo-loading">
           <span class="ai-spinner" aria-hidden="true"></span>
-          <div><strong>Đang phân tích món ăn bằng Gemini…</strong><small>Ước lượng khối lượng, Calo, Đạm, Carb, Fat và độ tin cậy</small></div>
+          <div><strong>Đang phân tích món ăn bằng ${esc(cfg.modelName)}…</strong><small>Ước lượng khối lượng, Calo, Đạm, Carb, Fat và độ tin cậy</small></div>
         </div>`;
     }
 
-    // stage === 'edit'
     const conf = form.do_tin_cay ? CONF_LABEL[form.do_tin_cay] || CONF_LABEL.trung_binh : null;
     return `
       <input type="file" id="ai-photo-camera" accept="image/*" capture="environment" hidden>
@@ -577,15 +685,14 @@ export function openFoodPhotoSheet({ sheet, state, db, uid, mealId = 'lunch', to
 
       const runVision = async (extraNote = '') => {
         if (!photo) return;
-        if (!isOnline() || !hasApiKey()) {
+        if (!isOnline() || !isAiConfigured()) {
           stage = 'edit';
           statusBanner = {
             cls: 'offline',
             text: !isOnline()
-              ? 'Đang ngoại tuyến — không thể gửi ảnh lên AI. Hãy nhập nhanh bên dưới hoặc chọn từ 189 món HFI.'
-              : 'Chưa có Gemini API key — hãy nhập tay bên dưới, chọn từ 189 món HFI, hoặc nhập key ở Cài đặt.',
+              ? 'Mất mạng (Offline) — không thể gửi ảnh lên AI. Hãy nhập nhanh bên dưới hoặc chọn từ 189 món HFI.'
+              : 'Chưa cấu hình đủ Base URL / API Key / Model Name — hãy nhập tay bên dưới, chọn từ 189 món HFI, hoặc vào Cài đặt.',
           };
-          if (!form.ten_mon) form.ten_mon = '';
           rerender();
           return;
         }
@@ -594,7 +701,11 @@ export function openFoodPhotoSheet({ sheet, state, db, uid, mealId = 'lunch', to
         statusBanner = null;
         rerender();
         try {
+          const cfg = getAiConfig();
           const res = await analyzeFoodImage({
+            baseUrl: cfg.baseUrl,
+            apiKey: cfg.apiKey,
+            modelName: cfg.modelName,
             base64: photo.base64,
             mimeType: photo.mimeType,
             note: extraNote,

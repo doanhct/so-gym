@@ -457,6 +457,7 @@ details.card[open] > summary { margin-bottom: 12px; padding-bottom: 10px; border
 
 .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .field > span,
+.field > label,
 .field-label { font-size: 12px; font-weight: 550; color: var(--text-2); }
 
 .input,

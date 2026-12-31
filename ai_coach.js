@@ -3,8 +3,8 @@
 // Offline / chưa có key / hết quota / lỗi API: tự động chuyển sang Offline Advice Playbook (96 kịch bản) + nút Copy Prompt.
 
 import * as L from './logic.js';
-import { OFFLINE_PLAYBOOK, PLAYBOOK_TAGS } from './ai_playbook.js';
-import { callGeminiCoach, getApiKey, getAiModel, hasApiKey, isOnline } from './ai_service.js';
+import { OFFLINE_PLAYBOOK, PLAYBOOK_TAGS } from './offlineCoachPlaybook.js';
+import { callAiCoachText, getAiConfig, isAiConfigured, isOnline } from './aiClient.js';
 
 export const COACH_QUICK_FLAGS = [
   { id: 'binge', label: 'Ăn xả / Tiệc' },
@@ -537,13 +537,14 @@ export async function runAiCoach({ state, todayFoodLogs = [], flags = [], note =
     };
   }
 
-  if (!hasApiKey()) {
+  if (!isAiConfigured()) {
     return {
       mode: 'offline',
       reason: 'no_key',
-      reasonText: 'Chưa có Gemini API key — dùng Offline Advice Playbook (hoặc bấm Copy Prompt).',
+      reasonText: 'Chưa cấu hình đủ Base URL / API Key / Model Name — dùng Offline Advice Playbook (hoặc bấm Copy Prompt).',
       aiText: null,
       model: null,
+      status: 0,
       ctx,
       playbookMatches,
       copyPrompt,
@@ -551,18 +552,21 @@ export async function runAiCoach({ state, todayFoodLogs = [], flags = [], note =
   }
 
   try {
-    const res = await callGeminiCoach({
-      apiKey: getApiKey(),
-      model: getAiModel(),
+    const cfg = getAiConfig();
+    const res = await callAiCoachText({
+      baseUrl: cfg.baseUrl,
+      apiKey: cfg.apiKey,
+      modelName: cfg.modelName,
       systemPrompt: SYSTEM_COACH_PROMPT,
       userPrompt: copyPrompt,
     });
     return {
       mode: 'online',
       reason: 'ok',
-      reasonText: `Phân tích trực tuyến bằng ${res.model}.`,
+      reasonText: `Phân tích trực tuyến bằng ${res.model} (HTTP ${res.status || 200}).`,
       aiText: res.text,
       model: res.model,
+      status: res.status || 200,
       ctx,
       playbookMatches,
       copyPrompt,
@@ -571,7 +575,8 @@ export async function runAiCoach({ state, todayFoodLogs = [], flags = [], note =
     return {
       mode: 'offline_fallback',
       reason: err?.code || 'ERROR',
-      reasonText: `${err?.message || 'Lỗi kết nối Gemini API'} — Đã tự động chuyển sang Offline Advice Playbook.`,
+      status: err?.status || 0,
+      reasonText: `${err?.message || 'Lỗi kết nối AI API'} — Đã tự động chuyển sang Offline Advice Playbook.`,
       aiText: null,
       model: null,
       ctx,

@@ -10,12 +10,12 @@ import { renderCalculatorSubtab, renderExchangeSubtab, openRpeRmSheet } from './
 import {
   renderAiSettingsCard,
   handleAiSettingsAction,
-  handleAiModelChange,
+  handleAiFieldAutoSave,
   openAiCoachSheet,
   openFoodPhotoSheet,
 } from './ai_ui.js';
 
-const APP_VERSION = '2.2.0';
+const APP_VERSION = '2.3.0';
 
 /* ========================================================================
    Tiện ích
@@ -2006,8 +2006,8 @@ function recomputeTargetsIfAuto() {
 }
 
 function onSettingChange(e) {
-  if (e.target.dataset.change === 'ai-model') {
-    handleAiModelChange(e.target.value, toast);
+  if (e.target.dataset.aiField) {
+    handleAiFieldAutoSave(e.target);
     return;
   }
   const el = e.target.closest('[data-set]');
@@ -2317,9 +2317,11 @@ const actions = {
       onOpenLocalPicker: (meal) => openFoodPicker(meal),
       onGoSettings: () => { location.hash = '#settings'; },
     }),
-  'toggle-api-key': () => handleAiSettingsAction('toggle-api-key', { toast, renderSettings }),
-  'save-api-key': () => handleAiSettingsAction('save-api-key', { toast, renderSettings }),
-  'clear-api-key': () => handleAiSettingsAction('clear-api-key', { toast, renderSettings }),
+  'toggle-api-key': (el) => handleAiSettingsAction('toggle-api-key', el, { toast, renderSettings }),
+  'save-api-key': (el) => handleAiSettingsAction('save-api-key', el, { toast, renderSettings }),
+  'clear-api-key': (el) => handleAiSettingsAction('clear-api-key', el, { toast, renderSettings }),
+  'ai-preset': (el) => handleAiSettingsAction('ai-preset', el, { toast, renderSettings }),
+  'test-ai-api': (el) => handleAiSettingsAction('test-ai-api', el, { toast, renderSettings }),
   // Chung
   'close-sheet': () => sheet.close(),
   seg: (el) => {
@@ -2330,24 +2332,13 @@ const actions = {
 };
 
 function lockMobileZoom() {
-  // Chặn cử chỉ pinch-zoom trên Safari iOS (gesturestart/change/end + chạm 2 ngón)
+  // Chặn cử chỉ pinch-zoom 2 ngón trên Safari iOS (double-tap zoom đã được chặn chuẩn bằng CSS touch-action: manipulation
+  // và viewport maximum-scale=1, không chặn touchend để giữ thao tác nhập/dán API key mượt tuyệt đối)
   for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) {
     document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
   }
   document.addEventListener('touchstart', (e) => {
     if (e.touches && e.touches.length > 1) e.preventDefault();
-  }, { passive: false });
-
-  // Chặn bấm đúp nhanh gây phóng to ngoài ý muốn (giữ nguyên thao tác chạm nút/nhập liệu bình thường)
-  let lastTouchEnd = 0;
-  document.addEventListener('touchend', (e) => {
-    const tag = e.target?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-    const now = Date.now();
-    if (now - lastTouchEnd <= 300) {
-      e.preventDefault();
-    }
-    lastTouchEnd = now;
   }, { passive: false });
 }
 
@@ -2404,6 +2395,9 @@ function bindEvents() {
   });
 
   $('#settings-view').addEventListener('change', onSettingChange);
+  $('#settings-view').addEventListener('input', (e) => {
+    if (e.target.dataset?.aiField) handleAiFieldAutoSave(e.target);
+  });
   $('#import-file').addEventListener('change', onImportFile);
 
   document.addEventListener('keydown', (e) => {

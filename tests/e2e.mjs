@@ -246,16 +246,27 @@ async function run() {
     await checkNoOverflow(page, 'progress');
     console.log(`✓ Tiến bộ v2: Check-in Client (73,8 kg · 18,8% mỡ · 8.500 bước), bảng tuần & 3 biểu đồ SVG OK`);
 
-    // 5. Cài đặt: Gemini API Key (Ẩn/Hiện, Lưu, không rò rỉ trong Backup JSON) + Sao lưu JSON round-trip
+    // 5. Cài đặt: 3 ô OpenAI-compatible (Base URL có "/" cuối, API Key Ẩn/Hiện, Model Name, không rò rỉ JSON) + Backup round-trip
     await page.click('#nav-settings');
-    await page.waitForSelector('#ai-api-key-input');
-    await page.type('#ai-api-key-input', 'AIzaSyTestLocalKey1234567890');
+    await page.waitForSelector('#ai-base-url-input');
+    await page.evaluate(() => {
+      const set = (id, v) => {
+        const el = document.querySelector(id);
+        el.value = v;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      set('#ai-base-url-input', 'https://api.mock-openai.local/v1/');
+      set('#ai-model-name-input', 'gpt-4o-mini');
+    });
+    await page.type('#ai-api-key-input', 'sk-test-local-key-1234567890');
     await page.click('#btn-toggle-key');
     assert.equal(await page.evaluate(() => document.querySelector('#ai-api-key-input').type), 'text');
     await page.click('#btn-toggle-key');
     assert.equal(await page.evaluate(() => document.querySelector('#ai-api-key-input').type), 'password');
     await page.click('#btn-save-api-key');
     await page.waitForFunction(() => document.querySelector('#ai-key-status')?.textContent.includes('Sẵn sàng'));
+    const endpointHint = await page.evaluate(() => document.querySelector('#ai-key-hint')?.textContent || '');
+    assert.ok(endpointHint.includes('https://api.mock-openai.local/v1/chat/completions'), `Endpoint chuẩn hóa sai: ${endpointHint}`);
     await page.screenshot({ path: path.join(OUT, 'v2-07-settings-key.png') });
 
     await page.waitForSelector('#info-sw');
@@ -270,39 +281,52 @@ async function run() {
         foods: window.SoGym.state.foods.length,
         ses: window.SoGym.state.sessions.length,
         origSes: b.data.sessions.length,
-        leakedKey: rawJson.includes('AIzaSyTestLocalKey'),
+        leakedKey: rawJson.includes('sk-test-local-key'),
       };
     });
     assert.equal(rt.ses, rt.origSes);
     assert.equal(rt.leakedKey, false, 'API key tuyệt đối không được xuất vào file JSON sao lưu');
     assert.ok(rt.ex >= 167 && rt.foods >= 189);
     await checkNoOverflow(page, 'settings');
-    console.log(`✓ Cài đặt & Backup v2.2: Gemini API Key (Ẩn/Hiện/Lưu, không rò rỉ JSON), ${rt.ex} bài tập, ${rt.foods} món ăn OK`);
+    console.log(`✓ Cài đặt & Backup v2.3: 3 ô OpenAI-compatible (Base URL/Key/Model, không rò rỉ JSON), ${rt.ex} bài tập, ${rt.foods} món ăn OK`);
 
-    // 5b. Kiểm thử chế độ ONLINE với Gemini API được giả lập cục bộ (AI Coach Online + Photo Macro JSON + 429 Fallback)
+    // 5b. Kiểm thử chế độ ONLINE chuẩn OpenAI-compatible (/chat/completions, Bearer auth, text & image_url base64, lỗi 401/404/429)
     let interceptActive = true;
     await page.setRequestInterception(true);
     let mockMode = 'ok';
+    let seenAuth = '';
+    let seenImageUrl = false;
     page.on('request', (req) => {
       if (!interceptActive) return;
       const u = req.url();
-      if (u.startsWith('https://generativelanguage.googleapis.com/')) {
+      if (u === 'https://api.mock-openai.local/v1/chat/completions') {
         const corsHeaders = {
           'access-control-allow-origin': '*',
           'access-control-allow-methods': 'POST, OPTIONS',
-          'access-control-allow-headers': 'content-type',
+          'access-control-allow-headers': 'content-type, authorization',
         };
         if (req.method() === 'OPTIONS') {
           req.respond({ status: 204, headers: corsHeaders, body: '' });
           return;
         }
-        if (mockMode === 'quota') {
-          req.respond({ status: 429, headers: corsHeaders, contentType: 'application/json', body: JSON.stringify({ error: { message: 'Quota exceeded' } }) });
+        seenAuth = req.headers().authorization || '';
+        if (mockMode === '401') {
+          req.respond({ status: 401, headers: corsHeaders, contentType: 'application/json', body: JSON.stringify({ error: { message: 'Invalid API key' } }) });
           return;
         }
-        const post = req.postData() || '';
-        const isVision = post.includes('inline_data');
-        const text = isVision
+        if (mockMode === '404') {
+          req.respond({ status: 404, headers: corsHeaders, contentType: 'application/json', body: JSON.stringify({ error: { message: 'Model not found' } }) });
+          return;
+        }
+        if (mockMode === '429') {
+          req.respond({ status: 429, headers: corsHeaders, contentType: 'application/json', body: JSON.stringify({ error: { message: 'Rate limit exceeded' } }) });
+          return;
+        }
+        const payload = JSON.parse(req.postData() || '{}');
+        const userContent = payload.messages?.find((m) => m.role === 'user')?.content;
+        const isVision = Array.isArray(userContent) && userContent.some((p) => p.type === 'image_url' && String(p.image_url?.url || '').startsWith('data:image/jpeg;base64,'));
+        if (isVision) seenImageUrl = true;
+        const content = isVision
           ? JSON.stringify({
               ten_mon: 'Cơm gà xối mỡ',
               khoi_luong_g: 400,
@@ -318,14 +342,19 @@ async function run() {
           status: 200,
           headers: corsHeaders,
           contentType: 'application/json',
-          body: JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }),
+          body: JSON.stringify({ model: payload.model, choices: [{ message: { role: 'assistant', content } }] }),
         });
         return;
       }
       req.continue();
     });
 
-    // Test AI Coach Online + 429 Fallback
+    // Test nút Kiểm tra kết nối trong Settings
+    await page.click('#btn-test-ai');
+    await page.waitForFunction(() => document.querySelector('#ai-test-result')?.textContent.includes('HTTP 200'));
+    assert.equal(seenAuth, 'Bearer sk-test-local-key-1234567890', `Header Authorization sai: ${seenAuth}`);
+
+    // Test AI Coach Online + các mã lỗi 401 / 404 / 429 tự rơi về offlineCoachPlaybook.js
     await page.click('#nav-workout');
     await page.waitForSelector('#btn-ai-coach');
     await page.click('#btn-ai-coach');
@@ -334,16 +363,18 @@ async function run() {
     await page.click('#btn-ai-analyze');
     await page.waitForSelector('#ai-online-answer');
     await page.screenshot({ path: path.join(OUT, 'v2-05b-ai-coach-online.png') });
-    mockMode = 'quota';
-    await page.click('#btn-ai-analyze');
-    await page.waitForSelector('#ai-offline-results .pb-card');
-    const fbTxt = await page.evaluate(() => document.querySelector('#ai-coach-mode')?.textContent || '');
-    assert.ok(fbTxt.includes('Offline Advice Playbook'), `Lỗi 429 phải tự chuyển Offline Playbook, thực tế: ${fbTxt}`);
+
+    for (const code of ['401', '404', '429']) {
+      mockMode = code;
+      await page.click('#btn-ai-analyze');
+      await page.waitForFunction((c) => document.querySelector('#ai-coach-mode')?.textContent.includes(`HTTP ${c}`), {}, code);
+      assert.ok(await page.evaluate(() => document.querySelectorAll('#ai-offline-results .pb-card').length >= 1));
+    }
     await page.click('#sheet-close');
     await new Promise((r) => setTimeout(r, 320));
-    console.log('✓ AI Coach Online (Gemini) & Tự động Fallback Offline khi hết quota (429) OK');
+    console.log('✓ AI Coach Online (OpenAI-compatible /chat/completions + Bearer) & báo rõ HTTP 401/404/429 + fallback Playbook OK');
 
-    // Test Photo Macro Online JSON + quy đổi ghi chú "ít dầu, nửa chén" + lưu nhật ký
+    // Test Photo Macro Online (gửi image_url base64 + quy đổi ghi chú "nửa chén, ít dầu" + lưu nhật ký)
     mockMode = 'ok';
     await page.click('#nav-nutrition');
     await page.waitForSelector('[data-seg="n-subtab"] button[data-value="log"]');
@@ -355,6 +386,7 @@ async function run() {
     const camInput2 = await page.$('#ai-photo-camera');
     await camInput2.uploadFile(sampleImgPath);
     await page.waitForSelector('#photo-confidence');
+    assert.equal(seenImageUrl, true, 'Phải gửi ảnh base64 theo chuẩn image_url (data:image/jpeg;base64,...)');
     await page.type('#pm-note', 'nửa chén, ít dầu');
     await page.click('#btn-apply-note');
     await new Promise((r) => setTimeout(r, 150));
@@ -364,7 +396,7 @@ async function run() {
     await checkNoOverflow(page, 'photo-macro-online');
     await page.click('#btn-save-photo-log');
     await page.waitForFunction((b) => Number(document.querySelector('#kcal-eaten')?.textContent.replace(/\./g, '')) > b, {}, kcalPrePhoto);
-    console.log(`✓ Chụp ảnh đoán Macro Online (JSON → chỉnh "nửa chén, ít dầu" = ${adjustedKcal} kcal → lưu nhật ký) OK`);
+    console.log(`✓ Chụp ảnh đoán Macro Online (image_url base64 → chỉnh "nửa chén, ít dầu" = ${adjustedKcal} kcal → lưu nhật ký) OK`);
 
     // Xóa API key test trước khi kiểm thử Offline hoàn toàn
     await page.click('#nav-settings');
@@ -379,10 +411,10 @@ async function run() {
     await page.goto(`${url}/#workout`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => document.documentElement.dataset.ready === '1');
     assert.ok(await page.evaluate(() => !!document.querySelector('#ex-card-0 .set[data-si="0"].done')));
-    console.log('✓ Chế độ máy bay (Offline reload): SW v2.2 & IndexedDB hoạt động hoàn hảo');
+    console.log('✓ Chế độ máy bay (Offline reload): SW v2.3 & IndexedDB hoạt động hoàn hảo');
 
-    const realExternal = externalRequests.filter((u) => !u.startsWith('https://generativelanguage.googleapis.com/'));
-    const realErrors = errors.filter((e) => !e.includes('status of 429'));
+    const realExternal = externalRequests.filter((u) => !u.startsWith('https://api.mock-openai.local/'));
+    const realErrors = errors.filter((e) => !/status of (401|404|429)/.test(e));
     assert.equal(realExternal.length, 0, `Không được gọi CDN ngoài: ${realExternal.join(', ')}`);
     assert.equal(realErrors.length, 0, `Lỗi runtime:\n${realErrors.join('\n')}`);
     console.log('✓ 0 request CDN ngoài, 0 lỗi console, 0 tràn ngang trên màn hình 390px');

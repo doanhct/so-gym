@@ -1,146 +1,154 @@
-// seed.js — Dữ liệu mẫu thực tế: thư viện bài tập, lịch PPL 6 buổi/tuần,
-// thực phẩm Việt Nam (giá trị trên 100 g), lịch sử 4 tuần tập, cân nặng & bữa ăn.
+// seed.js — Dữ liệu mẫu chuẩn HFI & PT Nguyễn Công:
+// - 167 bài tập (9 nhóm) & 189 thực phẩm HFI từ data_hfi.js
+// - 6 buổi Push/Pull/Legs + 4 buổi Full Body / Thân dưới của PT Nguyễn Công
+// - Lịch sử 4 tuần tập (có RPE, đánh giá tạ, tempo), nhật ký cơ thể (kg, % mỡ, bước chân, vòng eo) & bữa ăn.
 import { toISODate, addDays, parseISODate, parseRepRange, round } from './logic.js';
+import { HFI_EXERCISES, HFI_FOODS } from './data_hfi.js';
 
-export const SAMPLE_EXERCISES = [
-  // Ngực
-  { id: 'ex_bench', name: 'Đẩy ngực tạ đòn (Bench Press)', muscle: 'Ngực', rest: 150 },
-  { id: 'ex_incline_db', name: 'Đẩy ngực dốc lên tạ đơn', muscle: 'Ngực', rest: 120 },
-  { id: 'ex_db_bench', name: 'Đẩy ngực ngang tạ đơn', muscle: 'Ngực', rest: 90 },
-  { id: 'ex_cable_fly', name: 'Ép ngực cáp (Cable Fly)', muscle: 'Ngực', rest: 60 },
-  // Vai
-  { id: 'ex_ohp', name: 'Đẩy vai tạ đòn đứng (OHP)', muscle: 'Vai', rest: 150 },
-  { id: 'ex_db_shoulder', name: 'Đẩy vai tạ đơn ngồi', muscle: 'Vai', rest: 90 },
-  { id: 'ex_lateral', name: 'Dang tay ngang (Lateral Raise)', muscle: 'Vai', rest: 60 },
-  { id: 'ex_rear_delt', name: 'Bay vai sau (Reverse Fly)', muscle: 'Vai sau', rest: 60 },
-  { id: 'ex_facepull', name: 'Kéo cáp mặt (Face Pull)', muscle: 'Vai sau', rest: 60 },
-  // Lưng
-  { id: 'ex_deadlift', name: 'Deadlift', muscle: 'Lưng', rest: 180 },
-  { id: 'ex_latpd', name: 'Kéo xô (Lat Pulldown)', muscle: 'Lưng', rest: 90 },
-  { id: 'ex_row', name: 'Chèo tạ đòn (Barbell Row)', muscle: 'Lưng', rest: 120 },
-  { id: 'ex_cable_row', name: 'Chèo cáp ngồi (Seated Row)', muscle: 'Lưng', rest: 90 },
-  { id: 'ex_db_row', name: 'Chèo tạ đơn 1 tay', muscle: 'Lưng', rest: 90 },
-  // Tay
-  { id: 'ex_curl', name: 'Cuốn tạ đòn (Barbell Curl)', muscle: 'Tay trước', rest: 60 },
-  { id: 'ex_hammer', name: 'Cuốn búa tạ đơn (Hammer Curl)', muscle: 'Tay trước', rest: 60 },
-  { id: 'ex_pushdown', name: 'Kéo cáp tay sau (Pushdown)', muscle: 'Tay sau', rest: 60 },
-  { id: 'ex_oh_ext', name: 'Duỗi tay sau qua đầu (cáp)', muscle: 'Tay sau', rest: 60 },
-  // Chân
-  { id: 'ex_squat', name: 'Squat tạ đòn (Back Squat)', muscle: 'Chân', rest: 180 },
-  { id: 'ex_rdl', name: 'Romanian Deadlift (RDL)', muscle: 'Chân', rest: 120 },
-  { id: 'ex_legpress', name: 'Đạp đùi (Leg Press)', muscle: 'Chân', rest: 120 },
-  { id: 'ex_bulgarian', name: 'Bulgarian Split Squat', muscle: 'Chân', rest: 90 },
-  { id: 'ex_legext', name: 'Đá đùi trước (Leg Extension)', muscle: 'Chân', rest: 60 },
-  { id: 'ex_legcurl', name: 'Cuốn đùi sau (Leg Curl)', muscle: 'Chân', rest: 60 },
-  { id: 'ex_hipthrust', name: 'Hip Thrust tạ đòn', muscle: 'Mông', rest: 120 },
-  { id: 'ex_calf', name: 'Nhón bắp chân (Calf Raise)', muscle: 'Bắp chân', rest: 60 },
-];
+export const SAMPLE_EXERCISES = HFI_EXERCISES;
+export const SAMPLE_FOODS = HFI_FOODS;
 
-const T = (exerciseId, sets, reps, rest, tempo = '2-0-1-0') => ({ exerciseId, sets, reps, rest, tempo });
+function findEx(query) {
+  const q = query.toLowerCase();
+  return (
+    HFI_EXERCISES.find((e) => e.name.toLowerCase() === q) ||
+    HFI_EXERCISES.find((e) => e.name.toLowerCase().includes(q)) ||
+    HFI_EXERCISES[0]
+  );
+}
 
-/** Lịch Push/Pull/Legs 6 buổi/tuần (CN nghỉ). weekday: 0=CN … 6=T7. */
+function findFood(query) {
+  const q = query.toLowerCase();
+  return (
+    HFI_FOODS.find((f) => f.name.toLowerCase() === q) ||
+    HFI_FOODS.find((f) => f.name.toLowerCase().includes(q)) ||
+    HFI_FOODS[0]
+  );
+}
+
+const T = (nameQuery, sets, reps, rest, tempo = '2-0-1-0', rpe = 8) => ({
+  exerciseId: findEx(nameQuery).id,
+  sets,
+  reps,
+  rest,
+  tempo,
+  rpe,
+});
+
+/** Lịch mẫu: PPL 6 buổi/tuần (mặc định T2–T7) + 4 buổi chuẩn PT Nguyễn Công (sẵn trong thư viện lịch). */
 export const SAMPLE_TEMPLATES = [
   {
-    id: 'tpl_push_a', name: 'Push A – Ngực / Vai / Tay sau', weekday: 1,
+    id: 'tpl_push_a', name: 'Push A – Ngực / Vai / Tay sau', weekday: 1, program: 'PPL 6 buổi',
     exercises: [
-      T('ex_bench', 4, '6-8', 150, '3-1-1-0'),
-      T('ex_incline_db', 3, '8-10', 120, '3-0-1-0'),
-      T('ex_ohp', 3, '6-8', 150, '2-0-1-0'),
-      T('ex_lateral', 4, '12-15', 60, '2-0-1-1'),
-      T('ex_pushdown', 3, '10-12', 60, '2-0-1-1'),
+      T('Barbell Bench Press', 4, '6-8', 150, '3-1-1-0', 8),
+      T('Incline Dumbbell', 3, '8-10', 120, '3-0-1-0', 8),
+      T('Overhead Press', 3, '6-8', 150, '2-0-1-0', 8),
+      T('Dumbbell Lateral Raise', 4, '12-15', 60, '2-0-1-1', 9),
+      T('Cable Push Down', 3, '10-12', 60, '2-0-1-1', 9),
     ],
   },
   {
-    id: 'tpl_pull_a', name: 'Pull A – Lưng / Tay trước', weekday: 2,
+    id: 'tpl_pull_a', name: 'Pull A – Lưng / Tay trước', weekday: 2, program: 'PPL 6 buổi',
     exercises: [
-      T('ex_deadlift', 3, '5', 180, '2-0-1-0'),
-      T('ex_latpd', 4, '8-10', 90, '3-0-1-1'),
-      T('ex_row', 3, '8-10', 120, '2-0-1-1'),
-      T('ex_facepull', 3, '15', 60, '2-0-1-1'),
-      T('ex_curl', 3, '10-12', 60, '3-0-1-0'),
+      T('Sumo Deadlift', 3, '5', 180, '2-0-1-0', 7.5),
+      T('Wide Grip Lat Pulldown', 4, '8-10', 90, '3-0-1-1', 8),
+      T('Barbell Row', 3, '8-10', 120, '2-0-1-1', 8),
+      T('Reverse Pec Deck', 3, '15', 60, '2-0-1-1', 9),
+      T('Incline Dumbbell Curl', 3, '10-12', 60, '3-0-1-0', 9),
     ],
   },
   {
-    id: 'tpl_legs_a', name: 'Legs A – Squat focus', weekday: 3,
+    id: 'tpl_legs_a', name: 'Legs A – Squat & Đùi trước', weekday: 3, program: 'PPL 6 buổi',
     exercises: [
-      T('ex_squat', 4, '6-8', 180, '3-1-1-0'),
-      T('ex_rdl', 3, '8-10', 120, '3-0-1-0'),
-      T('ex_legpress', 3, '10-12', 120, '2-0-1-0'),
-      T('ex_legcurl', 3, '12', 60, '2-0-1-1'),
-      T('ex_calf', 4, '12-15', 60, '2-1-1-1'),
+      T('Back Squat', 4, '6-8', 180, '3-1-1-0', 8),
+      T('Romanian Deadlift', 3, '8-10', 120, '3-0-1-0', 8),
+      T('Leg Press', 3, '10-12', 120, '2-0-1-0', 8),
+      T('Leg Curl', 3, '12', 60, '2-0-1-1', 9),
+      T('Standing Calf Raise', 4, '12-15', 60, '2-1-1-1', 9),
     ],
   },
   {
-    id: 'tpl_push_b', name: 'Push B – Vai / Ngực', weekday: 4,
+    id: 'tpl_push_b', name: 'Push B – Vai / Ngực trên', weekday: 4, program: 'PPL 6 buổi',
     exercises: [
-      T('ex_db_shoulder', 4, '8-10', 90, '2-0-1-0'),
-      T('ex_db_bench', 3, '8-10', 90, '3-0-1-0'),
-      T('ex_cable_fly', 3, '12-15', 60, '2-1-1-1'),
-      T('ex_lateral', 4, '15', 60, '2-0-1-1'),
-      T('ex_oh_ext', 3, '12', 60, '3-0-1-0'),
+      T('Incline Barbell Bench Press', 4, '8-10', 120, '3-0-1-0', 8),
+      T('DB shoulder press', 3, '8-10', 90, '2-0-1-0', 8),
+      T('High-to-Low Cable Fly', 3, '12-15', 60, '2-1-1-1', 9),
+      T('Cable Lateral Raise', 4, '15', 60, '2-0-1-1', 9),
+      T('Overhead Cable Extension', 3, '12', 60, '3-0-1-0', 9),
     ],
   },
   {
-    id: 'tpl_pull_b', name: 'Pull B – Lưng xô / Vai sau', weekday: 5,
+    id: 'tpl_pull_b', name: 'Pull B – Lưng xô / Vai sau', weekday: 5, program: 'PPL 6 buổi',
     exercises: [
-      T('ex_latpd', 4, '10-12', 90, '3-0-1-1'),
-      T('ex_cable_row', 3, '10-12', 90, '2-0-1-1'),
-      T('ex_db_row', 3, '10', 90, '2-0-1-0'),
-      T('ex_rear_delt', 3, '15', 60, '2-0-1-1'),
-      T('ex_hammer', 3, '12', 60, '2-0-1-0'),
+      T('Close Grip Lat Pulldown', 4, '10-12', 90, '3-0-1-1', 8),
+      T('Seated Cable Row (lat', 3, '10-12', 90, '2-0-1-1', 8),
+      T('One-arm Dumbbell Row', 3, '10', 90, '2-0-1-0', 8),
+      T('Cable Rear Delt Fly', 3, '15', 60, '2-0-1-1', 9),
+      T('Hammer Curl', 3, '12', 60, '2-0-1-0', 9),
     ],
   },
   {
-    id: 'tpl_legs_b', name: 'Legs B – Mông / Đùi sau', weekday: 6,
+    id: 'tpl_legs_b', name: 'Legs B – Mông / Đùi sau', weekday: 6, program: 'PPL 6 buổi',
     exercises: [
-      T('ex_hipthrust', 4, '8-10', 120, '2-1-1-0'),
-      T('ex_bulgarian', 3, '10', 90, '3-0-1-0'),
-      T('ex_legext', 3, '12-15', 60, '2-0-1-1'),
-      T('ex_legcurl', 3, '12', 60, '2-0-1-1'),
-      T('ex_calf', 4, '15', 60, '2-1-1-1'),
+      T('BB Hip Thrust', 4, '8-10', 120, '2-1-1-0', 8),
+      T('Bulgarian Split Squat', 3, '10', 90, '3-0-1-0', 8),
+      T('Leg Extension', 3, '12-15', 60, '2-0-1-1', 9),
+      T('Machine Hip Abduction', 3, '15-20', 60, '2-0-1-1', 9),
+      T('Cable Crunch', 3, '12-15', 60, '2-0-1-1', 8.5),
+    ],
+  },
+  // 4 buổi mẫu từ Sheet 11: Bảng lịch tập của PT. Nguyễn Công
+  {
+    id: 'tpl_pt_fb1', name: 'PT Nguyễn Công · Full Body 1', weekday: null, program: 'PT Nguyễn Công (4 buổi)',
+    exercises: [
+      T('Barbell Bench Press', 2, '5', 150, '3-1-1-0', 7),
+      T('Wide Grip Lat Pulldown', 2, '12', 90, '3-0-1-1', 7),
+      T('Pec Deck', 1, '15', 60, '2-1-1-1', 9),
+      T('Seated Cable Row (lat', 1, '12', 90, '2-0-1-1', 7),
+      T('Machine Hip Abduction', 2, '15', 60, '2-0-1-1', 9),
+      T('Leg Extension', 2, '20', 60, '2-0-1-1', 9),
+      T('Leg Curl', 2, '12', 60, '2-0-1-1', 9),
+      T('Crunch', 2, '10', 45, '2-0-1-1', 8),
+    ],
+  },
+  {
+    id: 'tpl_pt_lower1', name: 'PT Nguyễn Công · Thân dưới 1', weekday: null, program: 'PT Nguyễn Công (4 buổi)',
+    exercises: [
+      T('BB Hip Thrust', 2, '8', 120, '2-1-1-0', 8),
+      T('Leg Press', 2, '10', 120, '3-0-1-0', 8),
+      T('Leg Curl', 2, '12', 60, '2-0-1-1', 9),
+      T('Machine Hip Abduction', 2, '20', 60, '2-0-1-1', 9),
+      T('Walking Lunge', 2, '12', 90, '2-0-1-0', 7),
+      T('Hanging Leg Raise', 2, '15', 60, '2-0-1-1', 9),
+      T('Plank', 2, '60', 45, '', 9),
+    ],
+  },
+  {
+    id: 'tpl_pt_fb2', name: 'PT Nguyễn Công · Full Body 2', weekday: null, program: 'PT Nguyễn Công (4 buổi)',
+    exercises: [
+      T('Back Squat', 2, '5', 180, '3-1-1-0', 7),
+      T('Dumbbell Bench Press', 2, '8', 120, '3-0-1-0', 7),
+      T('One-arm Dumbbell Row', 2, '12', 90, '2-0-1-0', 7),
+      T('Cable Kickback', 2, '12', 60, '2-0-1-1', 7),
+      T('Pec Deck', 1, '15', 60, '2-1-1-1', 9),
+      T('Leg Curl', 2, '12', 60, '2-0-1-1', 8),
+      T('Facefull', 2, '15', 60, '2-0-1-1', 9),
+      T('Leg Extension', 1, '12', 60, '2-0-1-1', 9),
+    ],
+  },
+  {
+    id: 'tpl_pt_lower2', name: 'PT Nguyễn Công · Thân dưới 2', weekday: null, program: 'PT Nguyễn Công (4 buổi)',
+    exercises: [
+      T('Sumo Deadlift', 2, '5', 180, '2-0-1-0', 7),
+      T('Bulgarian Split Squat', 2, '8', 90, '3-0-1-0', 7),
+      T('Machine Hip Abduction', 2, '20', 60, '2-0-1-1', 9),
+      T('Leg Extension', 2, '12', 60, '2-0-1-1', 9),
+      T('Leg Curl', 2, '12', 60, '2-0-1-1', 9),
+      T('Crunch', 2, '12', 45, '2-0-1-1', 7),
+      T('Plank', 2, '60', 45, '', 9),
     ],
   },
 ];
-
-/** Thực phẩm Việt Nam phổ biến — giá trị dinh dưỡng trên 100 g (ước tính). */
-const F = (id, name, kcal, p, c, f, serving = null) => ({ id, name, kcal, p, c, f, serving, custom: false });
-export const SAMPLE_FOODS = [
-  F('f_uc_ga', 'Ức gà (luộc/áp chảo, bỏ da)', 165, 31, 0, 3.6, { g: 150, label: '1 miếng' }),
-  F('f_dui_ga', 'Đùi gà (bỏ da)', 177, 24, 0, 8.4, { g: 120, label: '1 đùi' }),
-  F('f_trung', 'Trứng gà (cả quả)', 155, 13, 1.1, 11, { g: 50, label: '1 quả' }),
-  F('f_long_trang', 'Lòng trắng trứng', 52, 11, 0.7, 0.2, { g: 33, label: '1 lòng trắng' }),
-  F('f_bo', 'Thịt bò thăn', 158, 26, 0, 6, { g: 100, label: '1 phần' }),
-  F('f_heo_nac', 'Thịt heo nạc', 143, 21, 0, 6, { g: 100, label: '1 phần' }),
-  F('f_ca_hoi', 'Cá hồi', 208, 20, 0, 13, { g: 150, label: '1 miếng' }),
-  F('f_ca_basa', 'Cá basa phi lê', 92, 15, 0, 3.5, { g: 150, label: '1 miếng' }),
-  F('f_tom', 'Tôm (luộc)', 99, 24, 0.2, 0.3, { g: 100, label: '1 phần' }),
-  F('f_dau_phu', 'Đậu phụ', 76, 8, 1.9, 4.8, { g: 150, label: '1 bìa' }),
-  F('f_com', 'Cơm trắng', 130, 2.7, 28, 0.3, { g: 200, label: '1 chén đầy' }),
-  F('f_com_gao_lut', 'Cơm gạo lứt', 112, 2.3, 23.5, 0.8, { g: 200, label: '1 chén' }),
-  F('f_bun', 'Bún tươi', 110, 1.7, 25, 0.2, { g: 200, label: '1 phần' }),
-  F('f_pho_bo', 'Phở bò (cả nước)', 80, 5.5, 10, 2, { g: 550, label: '1 tô' }),
-  F('f_banh_mi', 'Bánh mì (ổ không nhân)', 265, 9, 49, 3.2, { g: 80, label: '1 ổ' }),
-  F('f_yen_mach', 'Yến mạch cán', 389, 16.9, 66, 6.9, { g: 50, label: '1 phần' }),
-  F('f_khoai_lang', 'Khoai lang luộc', 86, 1.6, 20, 0.1, { g: 200, label: '1 củ vừa' }),
-  F('f_khoai_tay', 'Khoai tây luộc', 87, 1.9, 20, 0.1, { g: 150, label: '1 củ' }),
-  F('f_rau_song', 'Rau sống / xà lách', 15, 1.4, 2.9, 0.2, { g: 100, label: '1 đĩa' }),
-  F('f_bong_cai', 'Bông cải xanh (luộc)', 35, 2.4, 7.2, 0.4, { g: 150, label: '1 đĩa' }),
-  F('f_rau_muong', 'Rau muống xào', 60, 2.6, 3.5, 4, { g: 150, label: '1 đĩa' }),
-  F('f_chuoi', 'Chuối', 89, 1.1, 23, 0.3, { g: 120, label: '1 quả' }),
-  F('f_tao', 'Táo', 52, 0.3, 14, 0.2, { g: 180, label: '1 quả' }),
-  F('f_bo_qua', 'Bơ (quả)', 160, 2, 8.5, 14.7, { g: 100, label: '½ quả' }),
-  F('f_sua_tuoi', 'Sữa tươi không đường', 62, 3.2, 4.8, 3.3, { g: 180, label: '1 hộp' }),
-  F('f_sua_chua', 'Sữa chua không đường', 61, 3.5, 4.7, 3.3, { g: 100, label: '1 hộp' }),
-  F('f_sua_chua_hy_lap', 'Sữa chua Hy Lạp', 59, 10, 3.6, 0.4, { g: 170, label: '1 hũ' }),
-  F('f_whey', 'Whey protein', 400, 80, 8, 6, { g: 30, label: '1 muỗng' }),
-  F('f_dau_phong', 'Đậu phộng rang', 567, 25.8, 16, 49, { g: 30, label: '1 nắm' }),
-  F('f_hanh_nhan', 'Hạnh nhân', 579, 21, 22, 50, { g: 28, label: '1 nắm' }),
-  F('f_dau_an', 'Dầu ăn / dầu ô liu', 884, 0, 0, 100, { g: 10, label: '1 thìa' }),
-];
-
-/* ------------------------------------------------------------------ */
-/* Sinh lịch sử mẫu (xác định – cùng ngày tạo ra cùng dữ liệu)          */
-/* ------------------------------------------------------------------ */
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -153,51 +161,67 @@ function mulberry32(seed) {
   };
 }
 
-// Mức tạ khởi điểm (kg) và mức tăng mỗi tuần.
-const BASE = {
-  ex_bench: [70, 2.5], ex_incline_db: [24, 1], ex_ohp: [42.5, 1.25], ex_lateral: [8, 0],
-  ex_pushdown: [25, 1.25], ex_deadlift: [120, 5], ex_latpd: [55, 2.5], ex_row: [60, 2.5],
-  ex_facepull: [20, 0], ex_curl: [27.5, 1.25], ex_squat: [90, 2.5], ex_rdl: [80, 2.5],
-  ex_legpress: [160, 5], ex_legcurl: [40, 1.25], ex_calf: [60, 2.5], ex_db_shoulder: [20, 1],
-  ex_db_bench: [26, 1], ex_cable_fly: [12.5, 0], ex_oh_ext: [20, 1.25], ex_cable_row: [55, 2.5],
-  ex_db_row: [28, 1], ex_rear_delt: [7, 0], ex_hammer: [14, 1], ex_bulgarian: [16, 1],
-  ex_hipthrust: [90, 5], ex_legext: [45, 2.5],
-};
+function baseWeightFor(name) {
+  const n = name.toLowerCase();
+  if (n.includes('sumo deadlift')) return [120, 5];
+  if (n.includes('back squat')) return [90, 2.5];
+  if (n.includes('leg press')) return [160, 5];
+  if (n.includes('hip thrust')) return [90, 5];
+  if (n.includes('romanian deadlift')) return [80, 2.5];
+  if (n.includes('barbell bench press')) return [70, 2.5];
+  if (n.includes('incline barbell')) return [60, 2.5];
+  if (n.includes('barbell row')) return [60, 2.5];
+  if (n.includes('pulldown') || n.includes('cable row')) return [55, 2.5];
+  if (n.includes('overhead press')) return [42.5, 1.25];
+  if (n.includes('calf')) return [60, 2.5];
+  if (n.includes('leg curl') || n.includes('leg extension')) return [40, 2.5];
+  if (n.includes('abduction')) return [50, 2.5];
+  if (n.includes('one-arm') || n.includes('dumbbell bench')) return [26, 1];
+  if (n.includes('shoulder press')) return [20, 1];
+  if (n.includes('push down') || n.includes('overhead cable')) return [25, 1.25];
+  if (n.includes('bulgarian')) return [16, 1];
+  if (n.includes('curl')) return [14, 1];
+  if (n.includes('fly') || n.includes('pec deck')) return [15, 1];
+  if (n.includes('lateral') || n.includes('rear delt')) return [8, 0.5];
+  return [20, 1];
+}
 
 function buildSessions(today, rng) {
   const sessions = [];
   const startDay = addDays(today, -28);
+  const exMap = new Map(HFI_EXERCISES.map((e) => [e.id, e]));
   for (let i = 0; i < 28; i++) {
     const date = addDays(startDay, i);
     const wd = parseISODate(date).getDay();
     const tpl = SAMPLE_TEMPLATES.find((t) => t.weekday === wd);
     if (!tpl) continue;
-    if (i === 9 || i === 20) continue; // vài buổi lỡ hẹn cho thực tế
+    if (i === 9 || i === 20) continue;
     const week = Math.floor(i / 7);
     const start = parseISODate(date);
     start.setHours(18, 5 + Math.floor(rng() * 20), 0, 0);
     const entries = tpl.exercises.map((te) => {
-      const ex = SAMPLE_EXERCISES.find((e) => e.id === te.exerciseId);
-      const [base, inc] = BASE[te.exerciseId] || [20, 0];
+      const ex = exMap.get(te.exerciseId);
+      const [base, inc] = baseWeightFor(ex.name);
       const range = parseRepRange(te.reps);
       const weight = round(base + inc * week, 2);
       const sets = Array.from({ length: te.sets }, (_, si) => {
-        // Reps giảm dần theo set; tuần chẵn đạt đỉnh, tuần lẻ thấp hơn 1 rep.
         const reps = Math.max(range.min, range.max - Math.floor(si / 2) - (week % 2));
         const rpe = Math.min(10, round(7 + si * 0.5 + rng() * 0.6, 0) + (rng() > 0.5 ? 0.5 : 0));
+        const feel = rpe <= 7.5 ? 'light' : rpe >= 9.5 ? 'heavy' : 'medium';
         return {
-          weight: te.exerciseId === 'ex_lateral' || te.exerciseId === 'ex_rear_delt' ? weight + (week >= 2 ? 1 : 0) : weight,
+          weight,
           reps,
           rpe: Math.min(10, rpe),
+          feel,
           tempo: te.tempo,
-          note: si === 0 && te.exerciseId === 'ex_squat' && week === 3 ? 'Đi sâu tốt, gối ổn' : '',
+          note: si === 0 && ex.name === 'Back Squat' && week === 3 ? 'Đi sâu tốt, gối ổn' : '',
           done: true,
         };
       });
       return {
         exerciseId: te.exerciseId,
         name: ex.name,
-        target: { sets: te.sets, reps: te.reps, rest: te.rest, tempo: te.tempo },
+        target: { sets: te.sets, reps: te.reps, rest: te.rest, tempo: te.tempo, rpe: te.rpe },
         sets,
       };
     });
@@ -219,29 +243,39 @@ function buildSessions(today, rng) {
 function buildWeights(today, rng) {
   const out = [];
   for (let i = 41; i >= 1; i--) {
-    if (rng() < 0.18) continue; // không phải ngày nào cũng cân
+    if (rng() < 0.18) continue;
     const date = addDays(today, -i);
-    const trend = 76.4 - (41 - i) * 0.045;
-    const noise = Math.sin(i * 1.7) * 0.25 + (rng() - 0.5) * 0.3;
-    out.push({ date, kg: round(trend + noise, 1) });
+    const prog = (41 - i) / 41;
+    const kg = round(75.8 - prog * 1.8 + Math.sin(i * 1.7) * 0.22 + (rng() - 0.5) * 0.25, 1);
+    const hasDetail = i % 3 === 1;
+    out.push({
+      date,
+      kg,
+      bf: hasDetail ? round(20.2 - prog * 1.2 + (rng() - 0.5) * 0.2, 1) : null,
+      steps: Math.round(5200 + rng() * 4800),
+      waist: hasDetail ? round(84.5 - prog * 2.1, 1) : null,
+      note: '',
+    });
   }
   return out;
 }
 
-function logItem(date, meal, foodId, grams, idx) {
-  const food = SAMPLE_FOODS.find((f) => f.id === foodId);
-  const k = grams / 100;
+function logItem(date, meal, foodQuery, amount, idx) {
+  const food = findFood(foodQuery);
+  const k = food.unit === 'serving' ? amount : amount / 100;
   return {
     id: `log_sample_${date}_${idx}`,
     date,
     meal,
-    foodId,
+    foodId: food.id,
     name: food.name,
-    grams,
+    unit: food.unit || '100g',
+    grams: amount,
     kcal: Math.round(food.kcal * k),
     p: round(food.p * k, 1),
     c: round(food.c * k, 1),
     f: round(food.f * k, 1),
+    fiber: round((food.fiber || 0) * k, 1),
     createdAt: parseISODate(date).getTime() + idx * 1000,
   };
 }
@@ -249,19 +283,18 @@ function logItem(date, meal, foodId, grams, idx) {
 function buildFoodLogs(today) {
   const y = addDays(today, -1);
   const plan = [
-    [y, 'breakfast', 'f_yen_mach', 60], [y, 'breakfast', 'f_sua_tuoi', 180], [y, 'breakfast', 'f_trung', 100],
-    [y, 'lunch', 'f_com', 200], [y, 'lunch', 'f_uc_ga', 180], [y, 'lunch', 'f_rau_song', 100],
-    [y, 'dinner', 'f_com', 180], [y, 'dinner', 'f_ca_hoi', 150], [y, 'dinner', 'f_bong_cai', 150],
-    [y, 'snack', 'f_sua_chua_hy_lap', 170], [y, 'snack', 'f_whey', 30], [y, 'snack', 'f_chuoi', 120],
-    [today, 'breakfast', 'f_yen_mach', 60], [today, 'breakfast', 'f_sua_tuoi', 180], [today, 'breakfast', 'f_chuoi', 120],
-    [today, 'lunch', 'f_com', 200], [today, 'lunch', 'f_uc_ga', 150], [today, 'lunch', 'f_rau_song', 100],
+    [y, 'breakfast', 'Yến mạch', 60], [y, 'breakfast', 'Sữa tươi Vinamilk', 180], [y, 'breakfast', 'Trứng gà luộc', 100],
+    [y, 'lunch', 'Cơm trắng', 200], [y, 'lunch', 'Ức gà thịt', 200], [y, 'lunch', 'Súp lơ xanh', 150],
+    [y, 'dinner', 'Cơm trắng', 180], [y, 'dinner', 'Cá hồi file', 150], [y, 'dinner', 'Rau muống', 150],
+    [y, 'snack', 'Whey Protein Isolate', 30], [y, 'snack', 'Chuối', 120],
+    [today, 'breakfast', 'Yến mạch', 60], [today, 'breakfast', 'Sữa tươi Vinamilk', 180], [today, 'breakfast', 'Chuối', 120],
+    [today, 'lunch', 'Cơm trắng', 200], [today, 'lunch', 'Ức gà thịt', 200], [today, 'lunch', 'Súp lơ xanh', 150],
   ];
   return plan.map(([d, m, f, g], i) => logItem(d, m, f, g, i));
 }
 
-/** Toàn bộ dữ liệu mẫu, tính tương đối theo ngày hôm nay. */
 export function buildSampleData(today = toISODate()) {
-  const rng = mulberry32(20261230);
+  const rng = mulberry32(20261231);
   return {
     exercises: SAMPLE_EXERCISES.map((e) => ({ ...e })),
     templates: SAMPLE_TEMPLATES.map((t, i) => ({ ...t, order: i, exercises: t.exercises.map((x) => ({ ...x })) })),

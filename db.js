@@ -1,10 +1,9 @@
-// db.js — Wrapper IndexedDB siêu nhẹ (không thư viện) + cài đặt trong localStorage.
-import { calcTargets } from './logic.js';
+// db.js — Wrapper IndexedDB không thư viện + cài đặt người dùng HFI trong localStorage.
+import { calcHFIPlan } from './logic.js';
 
 const DB_NAME = 'so-gym';
 const DB_VERSION = 1;
 
-/** Định nghĩa các object store. */
 export const STORE_DEFS = {
   exercises: { keyPath: 'id' },
   templates: { keyPath: 'id' },
@@ -57,12 +56,6 @@ export function openDB() {
   return opening;
 }
 
-/**
- * Chạy 1 transaction. `fn(tx)` phải tạo request đồng bộ và có thể trả về:
- * - IDBRequest → trả về request.result khi xong
- * - function → gọi khi transaction hoàn tất (để gom kết quả)
- * - giá trị khác → trả về nguyên giá trị
- */
 async function run(storeNames, mode, fn) {
   const d = await openDB();
   return new Promise((resolve, reject) => {
@@ -102,23 +95,17 @@ export const db = {
   clear: (store) => run(store, 'readwrite', (t) => t.objectStore(store).clear()),
   count: (store) => run(store, 'readonly', (t) => t.objectStore(store).count()),
 
-  /** Xoá nhiều store trong 1 transaction. */
   clearStores: (names) =>
     run(names, 'readwrite', (t) => {
       for (const n of names) t.objectStore(n).clear();
     }),
 
-  /** Đọc toàn bộ dữ liệu (dùng cho Export). */
   exportAll: () =>
     run(STORE_NAMES, 'readonly', (t) => {
       const reqs = STORE_NAMES.map((n) => [n, t.objectStore(n).getAll()]);
       return () => Object.fromEntries(reqs.map(([n, r]) => [n, r.result]));
     }),
 
-  /**
-   * Ghi đè dữ liệu (dùng cho Import/Khôi phục). Tất cả trong 1 transaction:
-   * nếu có lỗi giữa chừng, dữ liệu cũ được giữ nguyên.
-   */
   importAll: (data, { clear = true } = {}) => {
     const names = STORE_NAMES.filter((n) => Array.isArray(data[n]) || clear);
     return run(names, 'readwrite', (t) => {
@@ -136,7 +123,6 @@ export const db = {
   },
 };
 
-/** Tạo id ngắn, duy nhất. */
 export function uid(prefix = 'id') {
   const rand =
     typeof crypto !== 'undefined' && crypto.randomUUID
@@ -146,23 +132,58 @@ export function uid(prefix = 'id') {
 }
 
 /* ------------------------------------------------------------------ */
-/* Cài đặt người dùng (localStorage)                                   */
+/* Cài đặt người dùng & hồ sơ PT HFI (localStorage)                    */
 /* ------------------------------------------------------------------ */
 
 const SETTINGS_KEY = 'soGym.settings.v1';
 
 export function defaultSettings() {
-  const profile = { sex: 'male', age: 28, height: 175, weight: 75, activity: 'moderate', goal: 'cut' };
-  const t = calcTargets(profile);
+  const profile = {
+    name: '',
+    job: 'Nhân viên văn phòng',
+    sex: 'male',
+    age: 28,
+    height: 175,
+    weight: 74,
+    bodyFat: 19,
+    activity: 'moderate',
+    steps: 6000,
+    kcalPerStep: 0.03,
+    sessionsPerWeek: 4,
+    kcalPerSession: 250,
+    lf: 0.7,
+    ef: 0.75,
+    tdeeMethod: 'pal_bf',
+    goal: 'cut',
+    lossRatePct: 0.5,
+    targetWeight: 68,
+    targetBF: 12,
+    targetFFMI: 22,
+    muscleGainPerYear: 5,
+    proteinPerKg: 1.8,
+    fatPct: 22,
+    medicalNote: '',
+  };
+  const r = calcHFIPlan(profile);
   return {
     profile,
-    targets: { kcal: t.kcal, protein: t.protein, carb: t.carb, fat: t.fat, auto: true },
+    targets: { kcal: r.kcal, protein: r.protein, carb: r.carb, fat: r.fat, fiber: r.fiber, auto: true },
+    dietBreak: [
+      { pct: 10, rate: 1.0, maintWeeks: 2 },
+      { pct: 5, rate: 1.0, maintWeeks: 2 },
+      { pct: 10, rate: 0.5, maintWeeks: 0 },
+    ],
+    exchange: {
+      suppCarb: 0, suppProt: 0, suppFat: 0,
+      yogurtUnits: 1, milkUnits: 1.8, vegUnits: 3, fruitUnits: 2, sweetUnits: 0, spiceUnits: 1,
+    },
     restDefault: 90,
     autoRest: true,
     sound: true,
     vibrate: true,
     increment: 2.5,
     unit: 'kg',
+    hfiSeeded: 2,
     lastBackupAt: null,
   };
 }

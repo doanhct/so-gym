@@ -1,81 +1,41 @@
-# Sổ Gym — PWA theo dõi tập gym & dinh dưỡng (100% Offline)
+# Sổ Gym HFI v2 — PWA Tập luyện & Dinh dưỡng chuẩn PT (100% Offline)
 
-Ứng dụng web dạng **Progressive Web App (PWA)** viết thuần bằng **HTML5, CSS3 và Vanilla JavaScript (ES Modules)** — không cần build step, không gọi CDN ngoài, tối ưu cài lên Màn hình chính của iPhone (iOS Safari).
+Ứng dụng web dạng **Progressive Web App (PWA)** xây dựng trên toàn bộ hệ thống kiến thức & công thức từ bộ công cụ PT **HFI – Đại học Y khoa Phạm Ngọc Thạch** (`Gym tool HFI - Y PNT`), viết thuần bằng **HTML5, CSS3 và Vanilla JavaScript (ES Modules)** — không cần build step, không gọi CDN ngoài, tối ưu cài lên Màn hình chính iPhone (iOS Safari).
 
-## Tính năng chính
+## Tính năng nổi bật (v2.0.0)
 
-1. **Tập luyện (Workout)**
-   - Lịch mẫu 6 buổi/tuần (Push/Pull/Legs, Chủ nhật nghỉ); hỗ trợ thêm/sửa/xoá lịch mẫu và thư viện bài tập.
-   - Ghi chi tiết từng set: mức tạ (`kg`), `reps`, **RPE** (1–10), **tempo** (vd `3-1-1-0`), ghi chú và checkbox hoàn thành.
-   - Tự động hiển thị thông số buổi gần nhất và gợi ý **progressive overload** (tăng tạ hoặc tăng reps).
-   - **Đồng hồ nghỉ (Rest Timer)** ngay trên màn hình (chọn nhanh `60s`, `90s`, `2p`, `3p`, nút `−15s`/`+15s`, âm báo Web Audio API và rung khi hết giờ).
-2. **Dinh dưỡng (Nutrition)**
-   - Máy tính **BMR & TDEE** (Mifflin-St Jeor) theo giới tính, tuổi, chiều cao, cân nặng, mức vận động và mục tiêu (siết/giữ/xả cơ).
-   - Thanh tiến trình **Calo, Protein, Carb, Fat** theo ngày.
-   - 31 thực phẩm Việt Nam phổ biến (ức gà, trứng gà, cơm trắng, rau sống, chuối, sữa chua…), nhập theo gram để tự tính macro và hỗ trợ tự tạo thực phẩm mới.
-3. **Tiến bộ (Progress)**
-   - Ghi nhận cân nặng theo ngày, thống kê volume theo buổi/tuần, kỷ lục cá nhân (**PR** & 1RM ước tính) và biểu đồ **SVG thuần** (không cần mạng).
+1. **Tập luyện (Workout · PT Nguyễn Công & HFI)**
+   - **Kho 167 bài tập chuẩn HFI** chia đủ **9 nhóm**: Ngực, Lưng, Tay trước, Tay sau, Vai, Chân & Mông, Bụng (Core), **Cải thiện linh hoạt & Phục hồi (Mobility/Rehab)** và **Cardio** (lọc nhanh theo nhóm, tìm kiếm tiếng Việt không dấu).
+   - **2 bộ lịch mẫu sẵn có** chuyển đổi trong 1 chạm: **Push/Pull/Legs 6 buổi** và **Lịch PT Nguyễn Công 4 buổi** (`Full Body 1/2`, `Thân dưới 1/2`); hỗ trợ tự thêm/sửa/xoá bài tập & buổi tập.
+   - Ghi nhận chi tiết từng set: `kg`, `reps`, **RPE** (1–10) → tự tính **RIR (`10 − RPE`)**, **Đánh giá tạ (`Nhẹ` / `Vừa` / `Nặng`)**, **Tempo (`3-1-1-0`)**, ghi chú & checkbox hoàn thành.
+   - **Gợi ý Progressive Overload** tự động từ buổi gần nhất (kết hợp khoảng reps, RPE và đánh giá tạ `Nhẹ`).
+   - **Máy tính REP theo RPE & %1RM**: tích hợp ngay trên thanh Tập luyện (lấy 1RM ước tính từ kỷ lục bài tập, đánh dấu vùng `80–85%` phát triển cơ tối ưu).
+   - **Đồng hồ nghỉ (Rest Timer)**: `60s`, `90s`, `2p`, `3p`, `−15s`/`+15s`, âm báo Web Audio API và rung khi hết giờ.
+
+2. **Dinh dưỡng (Nutrition · 3 chế độ)**
+   - **Nhật ký bữa ăn**: theo dõi **5 chỉ số** (**Calo, Protein, Carb, Fat, Chất xơ/Fiber**); tích hợp **189 thực phẩm chuẩn HFI** (chia 7 nhóm kể cả thực phẩm bổ sung & món ăn ngoài như phở, bún, bánh mì, cơm rang theo `gram` hoặc `phần/bát`), hỗ trợ tạo món mới.
+   - **Bảng tính PT HFI & Dinh dưỡng Lâm sàng ĐH Y khoa PNT**:
+     - **PT HFI**: `BMI`, `LBM`, `FM`, `FFMI`, **BMR Katch-McArdle & Mifflin-St Jeor**, **4 công thức TDEE** (`NEAT + EAT` và `PAL = LF + EF`), **giới hạn thâm hụt an toàn (`50 kcal × kg mỡ`, khuyến nghị 80%)** tự động cảnh báo nguy cơ mất cơ, phân tích mô **80% mỡ / 20% cơ**, dự báo số tuần đạt `% mỡ` & `FFMI mục tiêu` (kèm mô hình **Lyle McDonald**), và **Lộ trình giảm cân có Diet Break 2 tuần**.
+     - **Lâm sàng ĐH Y khoa PNT** *(tham khảo, cần thẩm định bác sĩ)*: tính năng lượng cho **Phụ nữ mang thai** (3 tam cá nguyệt theo BMI trước thai), **Phụ nữ cho con bú** (+500 / +675 kcal), và **Người trưởng thành bệnh lý** (tra bảng CHCB theo giới/tuổi + hệ số bệnh lý & sốt/khó thở).
+   - **Thực đơn dinh dưỡng quy đổi (ĐH Y khoa PNT — 13 bước)**: tự động tính số **Đơn vị chuyển đổi (ĐVCĐ)** cho Ngũ cốc (`/20`), Thịt/cá/trứng/đậu (`/7`), Dầu/mỡ/bơ (`/5`), Rau, Trái cây, Sữa, Gia vị và quy đổi trực tiếp ra **gram** với **258 thực phẩm thuộc 8 nhóm chuẩn ĐH Y khoa PNT**.
+
+3. **Tiến bộ & Nhật ký Client**
+   - **Check-in hằng ngày**: Cân nặng (`kg`), **% Mỡ (`%BDF`)**, **Số bước chân**, mở rộng **7 số đo các vòng** (`Eo`, `Bụng 1`, `Bụng 2`, `Mông`, `Đùi`, `Tay duỗi`, `Ngực`) và ghi chú thể trạng/giấc ngủ.
+   - **Bảng Tổng quan theo tuần**: trung bình tuần của Cân nặng, `% Mỡ`, `LBM`, Bước chân, Số buổi & Volume.
+   - **3 biểu đồ SVG thuần** (không cần mạng): Cân nặng / LBM / `% Mỡ` / Vòng eo, Volume tuần, Tiến trình bài tập (`Tạ cao nhất`, `1RM ước tính`, `Volume`) và bảng **Kỷ lục cá nhân (PR)**.
+
 4. **Cài đặt & Sao lưu**
-   - Chỉnh thông số cá nhân, mục tiêu calo/macro, thời gian nghỉ mặc định, bước tăng tạ.
-   - **Xuất JSON**, **Xuất lịch sử tập CSV** (có UTF-8 BOM để mở đúng tiếng Việt trong Excel), **Nhập JSON** (ghi đè an toàn trong 1 transaction IndexedDB) và **Khôi phục dữ liệu mẫu**.
+   - Hồ sơ cá nhân/học viên, mục tiêu calo/macro/chất xơ, cài đặt nghỉ mặc định.
+   - **Xuất JSON**, **Xuất lịch sử tập CSV**, **Xuất nhật ký cơ thể CSV**, **Nhập JSON**, **Khôi phục dữ liệu mẫu** và **Xoá lịch sử**.
 
-## Cấu trúc thư mục
+## Địa chỉ trực tuyến & Cài lên iPhone
 
-```text
-so-gym/
-├── index.html          # Khung ứng dụng, meta iOS standalone, bộ icon SVG nội tuyến
-├── styles.css          # Giao diện dark mode mobile-first, safe-area-inset, nút ≥ 44px
-├── app.js              # Điều phối UI 4 tab, đồng hồ nghỉ, Web Audio, sao lưu, đăng ký SW
-├── db.js               # Wrapper IndexedDB không thư viện + cài đặt localStorage
-├── logic.js            # Hàm thuần: BMR/TDEE, macro, volume, PR, overload, CSV, validate backup
-├── seed.js             # Dữ liệu mẫu 4 tuần tập, 6 buổi PPL, 26 bài tập, 31 thực phẩm VN
-├── charts.js           # Biểu đồ đường và cột bằng SVG thuần
-├── sw.js               # Service Worker chiến lược Cache-First (offline hoàn toàn)
-├── manifest.json       # Cấu hình PWA (standalone, icon 180/192/512/maskable/SVG)
-├── icons/              # Bộ icon PNG & SVG
-├── tests/              # Kiểm thử logic (Node) & kiểm thử trình duyệt (E2E)
-├── tools/make_icons.py # Script tái tạo bộ icon
-├── .nojekyll           # Tắt Jekyll khi deploy GitHub Pages
-└── vercel.json         # Cấu hình header no-cache cho sw.js khi deploy Vercel
-```
+- **Link sử dụng trực tiếp (GitHub Pages HTTPS):** `https://doanhct.github.io/so-gym/`
+- Mở bằng **Safari** trên iPhone → **Chia sẻ** → **Thêm vào MH chính** → mở 1 lần khi có mạng để lưu offline hoàn toàn.
 
-## Chạy thử & kiểm thử tại máy
+## Kiểm thử
 
 ```bash
-# 1. Chạy thử local (cần HTTP server vì dùng ES Modules & Service Worker)
-python3 -m http.server 8080
-# Mở http://localhost:8080
-
-# 2. Kiểm thử logic (không cần cài thêm gói)
-node --test tests/logic.test.mjs
-
-# 3. Kiểm thử trình duyệt đầy đủ (yêu cầu Chrome & npm install)
-npm run test:e2e
+node --test tests/logic.test.mjs   # Kiểm thử toàn bộ công thức HFI & ĐH Y khoa PNT
+npm run test:e2e                   # Kiểm thử trình duyệt Chrome (iPhone 390×844 + offline reload)
 ```
-
-## Đẩy lên GitHub Pages (miễn phí)
-
-1. Tạo một repository mới trên GitHub (ví dụ `so-gym`, chế độ Public).
-2. Trong thư mục `so-gym/`, chạy:
-   ```bash
-   git init -b main
-   git add .
-   git commit -m "Initial Sổ Gym PWA"
-   git remote add origin https://github.com/doanhct/so-gym.git
-   git push -u origin main
-   ```
-3. Vào **Settings → Pages** của repository:
-   - **Source**: `Deploy from a branch`
-   - **Branch**: `main` / `/ (root)` → nhấn **Save**.
-4. Chờ 1–2 phút, ứng dụng sẽ chạy tại `https://doanhct.github.io/so-gym/` (có HTTPS sẵn để Service Worker hoạt động).
-
-> Hoặc kéo thả thư mục lên **Vercel** (Framework Preset: `Other`, không cần Build Command, Output Directory để trống).
-
-## Cài lên Màn hình chính iPhone (iOS Safari)
-
-1. Mở link GitHub Pages / Vercel bằng **Safari** trên iPhone (không dùng Chrome hay trình duyệt trong Zalo/Facebook).
-2. Nhấn biểu tượng **Chia sẻ** (ô vuông có mũi tên hướng lên ở thanh dưới).
-3. Cuộn xuống chọn **Thêm vào MH chính** (*Add to Home Screen*) → nhấn **Thêm**.
-4. Mở biểu tượng **Sổ Gym** trên Màn hình chính **1 lần khi đang có mạng** để Service Worker lưu bộ nhớ đệm. Từ lần sau bạn có thể bật **Chế độ máy bay** và sử dụng bình thường.
-
-> **Mẹo sao lưu trên iPhone:** Định kỳ vào tab **Cài đặt → Xuất dữ liệu (JSON)** và chọn **Lưu vào Tệp (iCloud Drive)** để phòng trường hợp xoá dữ liệu Safari hoặc đổi máy.

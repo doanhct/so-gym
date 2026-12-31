@@ -5,10 +5,10 @@ from PIL import Image, ImageDraw
 ROOT = Path(__file__).resolve().parent.parent / "icons"
 ROOT.mkdir(exist_ok=True)
 
-BG_TOP = (24, 29, 36)
-BG_BOTTOM = (11, 13, 16)
-LIME = (198, 242, 78)
-LIME_DARK = (150, 190, 40)
+BG_TOP = (24, 26, 31)
+BG_BOTTOM = (9, 9, 11)
+LIME = (244, 244, 246)
+LIME_DARK = (161, 161, 170)
 
 # Hình quả tạ trên lưới 512 (x, y, w, h, bán kính bo góc)
 SHAPES = [

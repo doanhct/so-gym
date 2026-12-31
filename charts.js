@@ -1,4 +1,4 @@
-// charts.js — Biểu đồ SVG thuần, không phụ thuộc thư viện/CDN.
+// charts.js — Biểu đồ SVG thuần (vòng tiến trình Calo, đường và cột), không dùng CDN.
 import { fmtNum } from './logic.js';
 
 let gid = 0;
@@ -9,16 +9,28 @@ function niceTicks(min, max, count = 3) {
   return Array.from({ length: count + 1 }, (_, i) => min + step * i);
 }
 
-/**
- * Biểu đồ đường.
- * points: [{ x?: number, y: number, label: string }]
- * Nếu có x (vd: timestamp) thì trục hoành tỉ lệ theo x, ngược lại theo thứ tự.
- */
+/** Vòng tiến trình Calo dạng Apple Health / MacroFactor. */
+export function ringChart(value, target) {
+  const r = 52;
+  const c = 2 * Math.PI * r;
+  const ratio = target > 0 ? Math.max(0, value / target) : 0;
+  const pct = Math.min(1, ratio);
+  const offset = c * (1 - pct);
+  const stroke = ratio > 1.05 ? 'var(--danger)' : ratio >= 0.88 ? 'var(--ok)' : 'var(--primary)';
+  return `<svg viewBox="0 0 120 120" aria-hidden="true">
+    <circle cx="60" cy="60" r="${r}" fill="none" stroke="var(--surface-3)" stroke-width="8"/>
+    <circle cx="60" cy="60" r="${r}" fill="none" stroke="${stroke}" stroke-width="8" stroke-linecap="round"
+      stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}"
+      transform="rotate(-90 60 60)" style="transition:stroke-dashoffset 0.5s var(--ease)"/>
+  </svg>`;
+}
+
+/** Biểu đồ đường. points: [{ x?: number, y: number, label: string }] */
 export function lineChart(points, opts = {}) {
   const {
     width = 340,
-    height = 170,
-    color = 'var(--accent)',
+    height = 166,
+    color = 'var(--accent-bright)',
     unit = '',
     digits = 1,
     emptyText = 'Chưa có dữ liệu',
@@ -26,19 +38,16 @@ export function lineChart(points, opts = {}) {
   } = opts;
   if (!points || !points.length) return `<div class="chart-empty">${esc(emptyText)}</div>`;
 
-  const pad = { t: 22, r: 14, b: 26, l: 40 };
+  const pad = { t: 24, r: 14, b: 24, l: 40 };
   const iw = width - pad.l - pad.r;
   const ih = height - pad.t - pad.b;
   const ys = points.map((p) => p.y);
   let min = Math.min(...ys);
   let max = Math.max(...ys);
-  if (min === max) {
-    min -= 1;
-    max += 1;
-  }
+  if (min === max) { min -= 1; max += 1; }
   const span = max - min;
-  min -= span * 0.12;
-  max += span * 0.12;
+  min -= span * 0.14;
+  max += span * 0.14;
 
   const hasX = points.every((p) => typeof p.x === 'number');
   const xs = hasX ? points.map((p) => p.x) : points.map((_, i) => i);
@@ -63,53 +72,51 @@ export function lineChart(points, opts = {}) {
   const xLabels = [...new Set(labelIdx)]
     .map((i) => {
       const anchor = i === 0 ? 'start' : i === points.length - 1 ? 'end' : 'middle';
-      return `<text x="${X(i).toFixed(1)}" y="${height - 6}" class="ch-axis" text-anchor="${anchor}">${esc(points[i].label)}</text>`;
+      return `<text x="${X(i).toFixed(1)}" y="${height - 5}" class="ch-axis" text-anchor="${anchor}">${esc(points[i].label)}</text>`;
     })
     .join('');
 
-  const dots = points.length <= 40
-    ? points.map((p, i) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(p.y).toFixed(1)}" r="2.2" class="ch-dot" style="fill:${color}"/>`).join('')
+  const dots = points.length <= 28
+    ? points.map((p, i) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(p.y).toFixed(1)}" r="2" class="ch-dot" style="fill:${color}"/>`).join('')
     : '';
 
   const li = points.length - 1;
   const lx = X(li);
   const ly = Y(points[li].y);
   const lastLabel = `${fmtNum(points[li].y, digits)}${unit ? ` ${unit}` : ''}`;
-  const tagW = lastLabel.length * 6.6 + 14;
+  const tagW = lastLabel.length * 6.5 + 14;
   const tagX = Math.min(width - pad.r - tagW, Math.max(pad.l, lx - tagW / 2));
   const tagY = Math.max(2, ly - 26);
 
   return `<svg class="chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(ariaLabel)}" preserveAspectRatio="xMidYMid meet">
     <defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="${color}" stop-opacity="0.32"/>
+      <stop offset="0%" stop-color="${color}" stop-opacity="0.22"/>
       <stop offset="100%" stop-color="${color}" stop-opacity="0"/>
     </linearGradient></defs>
     ${grid}
     <path d="${area}" fill="url(#${id})"/>
-    <path d="${line}" fill="none" stroke="${color}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="${line}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
     ${dots}
-    <circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="5" class="ch-last" style="stroke:${color}"/>
-    <g class="ch-tag"><rect x="${tagX.toFixed(1)}" y="${tagY.toFixed(1)}" width="${tagW.toFixed(1)}" height="20" rx="10"/>
-    <text x="${(tagX + tagW / 2).toFixed(1)}" y="${(tagY + 10).toFixed(1)}" text-anchor="middle" dominant-baseline="central">${esc(lastLabel)}</text></g>
+    <circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="4.5" class="ch-last" style="stroke:${color}"/>
+    <g class="ch-tag"><rect x="${tagX.toFixed(1)}" y="${tagY.toFixed(1)}" width="${tagW.toFixed(1)}" height="19" rx="6"/>
+    <text x="${(tagX + tagW / 2).toFixed(1)}" y="${(tagY + 9.5).toFixed(1)}" text-anchor="middle" dominant-baseline="central">${esc(lastLabel)}</text></g>
     ${xLabels}
   </svg>`;
 }
 
-/**
- * Biểu đồ cột. items: [{ label, value, highlight? }]
- */
+/** Biểu đồ cột. items: [{ label, value, highlight? }] */
 export function barChart(items, opts = {}) {
-  const { width = 340, height = 180, unit = '', emptyText = 'Chưa có dữ liệu', ariaLabel = 'Biểu đồ cột', format } = opts;
+  const { width = 340, height = 172, unit = '', emptyText = 'Chưa có dữ liệu', ariaLabel = 'Biểu đồ cột', format } = opts;
   if (!items || !items.length || items.every((i) => !i.value)) {
     return `<div class="chart-empty">${esc(emptyText)}</div>`;
   }
   const fmtV = format || ((v) => fmtNum(v, 0));
-  const pad = { t: 24, r: 8, b: 26, l: 8 };
+  const pad = { t: 22, r: 6, b: 24, l: 6 };
   const iw = width - pad.l - pad.r;
   const ih = height - pad.t - pad.b;
   const max = Math.max(...items.map((i) => i.value)) || 1;
   const slot = iw / items.length;
-  const bw = Math.min(30, slot * 0.62);
+  const bw = Math.min(26, slot * 0.56);
 
   const bars = items
     .map((it, i) => {
@@ -118,11 +125,11 @@ export function barChart(items, opts = {}) {
       const y = pad.t + ih - h;
       const cls = it.highlight ? 'ch-bar hi' : 'ch-bar';
       const val = it.value > 0 && (it.highlight || it.value === max)
-        ? `<text x="${(x + bw / 2).toFixed(1)}" y="${(y - 7).toFixed(1)}" text-anchor="middle" class="ch-val">${esc(fmtV(it.value))}${unit}</text>`
+        ? `<text x="${(x + bw / 2).toFixed(1)}" y="${(y - 6).toFixed(1)}" text-anchor="middle" class="ch-val">${esc(fmtV(it.value))}${unit}</text>`
         : '';
-      return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="6" class="${cls}"/>
+      return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="5" class="${cls}"/>
         ${val}
-        <text x="${(x + bw / 2).toFixed(1)}" y="${height - 7}" text-anchor="middle" class="ch-axis">${esc(it.label)}</text>`;
+        <text x="${(x + bw / 2).toFixed(1)}" y="${height - 6}" text-anchor="middle" class="ch-axis">${esc(it.label)}</text>`;
     })
     .join('');
 

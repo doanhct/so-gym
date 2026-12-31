@@ -5,10 +5,10 @@ import {
 } from './db.js';
 import * as L from './logic.js';
 import { buildSampleData, SAMPLE_EXERCISES, SAMPLE_FOODS, SAMPLE_TEMPLATES } from './seed.js';
-import { lineChart, barChart } from './charts.js';
+import { lineChart, barChart, ringChart } from './charts.js';
 import { renderCalculatorSubtab, renderExchangeSubtab, openRpeRmSheet } from './tools_ui.js';
 
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.1.0';
 
 /* ========================================================================
    Tiện ích
@@ -182,6 +182,12 @@ function segHtml(group, options, value, cls = '') {
     .join('')}</div>`;
 }
 
+function underlineTabsHtml(group, options, value) {
+  return `<div class="underline-tabs" data-seg="${group}" role="tablist">${options
+    .map(([v, label]) => `<button type="button" role="tab" data-action="seg" data-value="${esc(v)}" aria-pressed="${String(v) === String(value)}">${esc(label)}</button>`)
+    .join('')}</div>`;
+}
+
 /* ========================================================================
    Âm thanh (Web Audio API) & Đồng hồ nghỉ
    ======================================================================== */
@@ -323,7 +329,7 @@ const rest = {
     this.updateVisibility();
   },
   updateVisibility() {
-    const visible = this.state !== 'idle' || state.tab === 'workout';
+    const visible = this.state !== 'idle' || (state.tab === 'workout' && !!state.w.session);
     document.body.classList.toggle('rest-visible', visible);
   },
 };
@@ -373,6 +379,7 @@ function renderWorkout() {
     </div>
     <div class="week-strip">${weekStripHtml(ws, date)}</div>
     ${session ? sessionHtml(session) : planHtml(date)}`;
+  rest.updateVisibility();
 }
 
 function weekStripHtml(ws, selected) {
@@ -444,7 +451,7 @@ function sessionHtml(s) {
     <div class="card session-head">
       <div class="sh-top">
         <div>
-          <span class="status-pill ${s.finishedAt ? 'done' : ''}">${s.finishedAt ? `${icon('check', 'sm')} Đã hoàn thành` : `${icon('flame', 'sm')} Đang tập`}</span>
+          <span class="status-pill ${s.finishedAt ? 'done' : ''}">${s.finishedAt ? 'Đã hoàn thành' : 'Đang tập'}</span>
           <h3>${esc(s.name)}</h3>
         </div>
         <button type="button" class="icon-btn" data-action="session-menu" id="btn-session-menu" aria-label="Tùy chọn buổi tập">${icon('more')}</button>
@@ -1299,16 +1306,21 @@ async function renderNutrition() {
         <button type="button" class="icon-btn plain" data-action="n-day" data-delta="1" id="btn-n-next" aria-label="Ngày sau" ${date >= state.today ? 'disabled style="opacity:.35"' : ''}>${icon('chev-right')}</button>
       </div>
       <section class="card" aria-label="Tổng quan dinh dưỡng trong ngày">
-        <div class="kcal-hero">
-          <div><span class="big" id="kcal-eaten">${fmt(tot.kcal, 0)}</span><span class="of">/ ${fmt(t.kcal, 0)} kcal</span></div>
-          <span class="remain ${remain < 0 ? 'over' : ''}">${remain >= 0 ? `Còn ${fmt(remain, 0)}` : `Vượt ${fmt(-remain, 0)}`} kcal</span>
-        </div>
-        <div class="bars">
-          ${macroBar('Calo', tot.kcal, t.kcal, 'kcal', 'var(--kcal)')}
-          ${macroBar('Protein (Đạm)', tot.p, t.protein, 'g', 'var(--protein)')}
-          ${macroBar('Carb (Tinh bột)', tot.c, t.carb, 'g', 'var(--carb)')}
-          ${macroBar('Fat (Chất béo)', tot.f, t.fat, 'g', 'var(--fat)')}
-          ${macroBar('Fiber (Chất xơ)', tot.fiber, fiberTarget, 'g-fiber', 'var(--fiber)')}
+        <div class="kcal-ring-wrap">
+          <div class="kcal-ring-box">
+            ${ringChart(tot.kcal, t.kcal)}
+            <div class="kcal-ring-center">
+              <span class="big" id="kcal-eaten">${fmt(tot.kcal, 0)}</span>
+              <span class="sub">/ ${fmt(t.kcal, 0)} kcal</span>
+              <span class="rem ${remain < 0 ? 'over' : ''}">${remain >= 0 ? `Còn ${fmt(remain, 0)}` : `Vượt ${fmt(-remain, 0)}`}</span>
+            </div>
+          </div>
+          <div class="bars">
+            ${macroBar('Protein', tot.p, t.protein, 'g', 'var(--protein)')}
+            ${macroBar('Carb', tot.c, t.carb, 'g', 'var(--carb)')}
+            ${macroBar('Fat', tot.f, t.fat, 'g', 'var(--fat)')}
+            ${macroBar('Chất xơ', tot.fiber, fiberTarget, 'g-fiber', 'var(--fiber)')}
+          </div>
         </div>
       </section>
       ${MEALS.map((m) => mealCardHtml(m, logs.filter((l) => l.meal === m.id))).join('')}`;
@@ -1320,7 +1332,7 @@ async function renderNutrition() {
 
   $('#nutrition-view').innerHTML = `
     ${pageHead(sub === 'log' ? esc(`${dateLabel(date)} · ${L.fmtDateShort(date)}`) : sub === 'calc' ? 'Công thức HFI &amp; ĐH Y khoa PNT' : '13 bước · 258 thực phẩm PNT', 'Dinh dưỡng')}
-    ${segHtml('n-subtab', [['log', 'Nhật ký'], ['calc', 'Tính HFI / PNT'], ['exchange', 'Quy đổi PNT']], sub, 'sub-seg')}
+    ${underlineTabsHtml('n-subtab', [['log', 'Nhật ký'], ['calc', 'Bảng tính HFI'], ['exchange', 'Quy đổi PNT']], sub)}
     ${body}`;
 }
 
@@ -1681,7 +1693,7 @@ function renderProgress() {
     })
     .filter(Boolean);
   const bmUnit = bm === 'bf' ? '%' : bm === 'waist' ? 'cm' : 'kg';
-  const bmColor = bm === 'lbm' ? 'var(--accent)' : bm === 'bf' ? 'var(--protein)' : bm === 'waist' ? 'var(--carb)' : 'var(--fat)';
+  const bmColor = bm === 'lbm' ? 'var(--ok)' : bm === 'bf' ? 'var(--protein)' : bm === 'waist' ? 'var(--carb)' : 'var(--accent-bright)';
 
   const volDelta = prev.volume > 0 ? Math.round(((cur.volume - prev.volume) / prev.volume) * 100) : null;
   const goal = state.settings.profile.goal;
@@ -1690,21 +1702,21 @@ function renderProgress() {
 
   $('#progress-view').innerHTML = `
     ${pageHead('Nhật ký Client &amp; Kỷ lục', 'Tiến bộ')}
-    <div class="tiles">
-      <div class="tile"><span class="k">Buổi tuần này</span><span class="v">${cur.sessions}</span><span class="d">Tuần trước ${prev.sessions}</span></div>
-      <div class="tile"><span class="k">Volume tuần</span><span class="v">${fmt(cur.volume / 1000, 1)}<small>tấn</small></span><span class="d ${volDelta === null ? '' : volDelta >= 0 ? 'good' : 'bad'}">${volDelta === null ? '—' : `${volDelta >= 0 ? '+' : ''}${volDelta}% so tuần trước`}</span></div>
-      <div class="tile"><span class="k">Cân nặng</span><span class="v">${w30.latest !== null ? fmt(w30.latest) : '—'}<small>kg</small></span><span class="d ${wGood}">${wChange === null ? 'Chưa có dữ liệu' : `${wChange > 0 ? '+' : ''}${fmt(wChange)} kg/30 ngày`}</span></div>
+    <div class="kpi-strip">
+      <div class="kpi-cell"><span class="k">Buổi tuần này</span><span class="v">${cur.sessions}</span><span class="d">Tuần trước ${prev.sessions}</span></div>
+      <div class="kpi-cell"><span class="k">Volume tuần</span><span class="v">${fmt(cur.volume / 1000, 1)}<small>tấn</small></span><span class="d ${volDelta === null ? '' : volDelta >= 0 ? 'good' : 'bad'}">${volDelta === null ? '—' : `${volDelta >= 0 ? '+' : ''}${volDelta}%`}</span></div>
+      <div class="kpi-cell"><span class="k">Cân nặng</span><span class="v">${w30.latest !== null ? fmt(w30.latest) : '—'}<small>kg</small></span><span class="d ${wGood}">${wChange === null ? 'Chưa có' : `${wChange > 0 ? '+' : ''}${fmt(wChange)} kg`}</span></div>
     </div>
 
     <section class="card" aria-labelledby="h-weight">
-      <h3 class="card-title" id="h-weight">${icon('scale')} Check-in cơ thể (Nhật ký Client)</h3>
+      <h3 class="card-title" id="h-weight">Check-in cơ thể</h3>
       <div class="checkin-grid">
         <label class="field"><span>Cân nặng (kg)</span><input id="w-kg" inputmode="decimal" value="${inVal(existingToday.kg)}" placeholder="${w30.latest !== null ? inVal(w30.latest) : '74,0'}" autocomplete="off"></label>
         <label class="field"><span>Ngày</span><input id="w-date" type="date" value="${today}" max="${today}"></label>
         <label class="field"><span>% Mỡ (%BDF)</span><input id="w-bf" inputmode="decimal" value="${inVal(existingToday.bf)}" placeholder="${inVal(state.settings.profile.bodyFat)}" autocomplete="off"></label>
         <label class="field"><span>Bước chân</span><input id="w-steps" inputmode="numeric" value="${inVal(existingToday.steps)}" placeholder="6000" autocomplete="off"></label>
       </div>
-      <details style="margin-bottom:10px"><summary class="muted small" style="min-height:40px;display:flex;align-items:center;cursor:pointer">7 số đo các vòng &amp; ghi chú thể trạng (Sheet 12) ▾</summary>
+      <details style="margin-bottom:10px"><summary class="muted small" style="min-height:38px;display:flex;align-items:center;cursor:pointer">7 số đo các vòng &amp; ghi chú thể trạng ▾</summary>
         <div class="measure-grid">
           <label class="field"><span>Eo (cm)</span><input id="w-waist" inputmode="decimal" value="${inVal(existingToday.waist)}" placeholder="cm"></label>
           <label class="field"><span>Bụng 1</span><input id="w-belly1" inputmode="decimal" value="${inVal(existingToday.belly1)}" placeholder="cm"></label>
@@ -1716,12 +1728,12 @@ function renderProgress() {
           <label class="field" style="grid-column:span 2"><span>Ghi chú (ngủ, tâm lý…)</span><input id="w-note" value="${esc(existingToday.note || '')}" placeholder="Ngủ 7h, tinh thần tốt"></label>
         </div>
       </details>
-      <button type="button" class="btn primary block" style="margin-bottom:12px" data-action="save-weight" id="btn-save-weight">${icon('check')} Lưu check-in ngày</button>
+      <button type="button" class="btn primary block" style="margin-bottom:14px" data-action="save-weight" id="btn-save-weight">Lưu check-in</button>
 
-      ${segHtml('body-metric', [['kg', 'Cân nặng'], ['lbm', 'LBM'], ['bf', '% Mỡ'], ['waist', 'Vòng eo']], bm, 'sub-seg')}
+      ${segHtml('body-metric', [['kg', 'Cân'], ['lbm', 'LBM'], ['bf', '% Mỡ'], ['waist', 'Vòng eo']], bm)}
       <div style="margin-top:6px">${segHtml('w-range', [[30, '30 ngày'], [90, '90 ngày'], [0, 'Tất cả']], state.p.range)}</div>
       ${lineChart(bodyPts, { unit: bmUnit, color: bmColor, emptyText: 'Chưa có số liệu cho chỉ số này', ariaLabel: 'Biểu đồ chỉ số cơ thể' })}
-      <details style="margin-top:8px"><summary class="muted small" style="min-height:44px;display:flex;align-items:center;cursor:pointer">Lịch sử check-in (${state.weights.length} ngày) ▾</summary>
+      <details style="margin-top:8px"><summary class="muted small" style="min-height:42px;display:flex;align-items:center;cursor:pointer">Lịch sử check-in (${state.weights.length} ngày) ▾</summary>
         <ul class="rows">${[...state.weights].reverse().slice(0, 30).map((w) => {
           const extras = [
             w.bf ? `Mỡ ${fmt(w.bf)}%` : null,
@@ -1734,7 +1746,7 @@ function renderProgress() {
     </section>
 
     <section class="card" aria-labelledby="h-weekly-ov">
-      <h3 class="card-title" id="h-weekly-ov">${icon('list')} Tổng quan theo tuần (Sheet 13)</h3>
+      <h3 class="card-title" id="h-weekly-ov">Tổng quan theo tuần</h3>
       <div class="tbl-wrap">
         <table class="wk-table">
           <thead><tr><th>Tuần</th><th>Cân TB</th><th>% Mỡ</th><th>LBM</th><th>Bước/ng</th><th>Buổi</th><th>Vol</th></tr></thead>
@@ -1754,7 +1766,7 @@ function renderProgress() {
     </section>
 
     <section class="card" aria-labelledby="h-volume">
-      <h3 class="card-title" id="h-volume">${icon('chart')} Tổng volume theo tuần</h3>
+      <h3 class="card-title" id="h-volume">Tổng volume theo tuần</h3>
       <p class="card-sub">Volume = kg × reps của các set đã hoàn thành (8 tuần gần nhất).</p>
       ${barChart(wk.map((w, i) => ({ label: L.fmtDateShort(w.weekStart), value: w.volume, highlight: i === wk.length - 1 })), { format: (v) => `${fmt(v / 1000, 1)}t`, emptyText: 'Chưa có buổi tập nào', ariaLabel: 'Biểu đồ volume theo tuần' })}
       <h4 class="sub-title">Buổi gần đây</h4>
@@ -1765,7 +1777,7 @@ function renderProgress() {
     </section>
 
     <section class="card" aria-labelledby="h-ex">
-      <h3 class="card-title" id="h-ex">${icon('trend-up')} Tiến trình theo bài tập</h3>
+      <h3 class="card-title" id="h-ex">Tiến trình theo bài tập</h3>
       ${prs.length ? `
         <label class="field" style="margin-bottom:10px"><span>Bài tập</span><select id="pr-ex" data-change="pr-ex">${prs.map((p) => `<option value="${p.exerciseId}" ${p.exerciseId === state.p.ex ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
         ${segHtml('pr-metric', [['top', 'Tạ cao nhất'], ['e1rm', '1RM ước tính'], ['volume', 'Volume']], metric)}
@@ -1774,7 +1786,7 @@ function renderProgress() {
     </section>
 
     <section class="card" aria-labelledby="h-pr">
-      <h3 class="card-title" id="h-pr">${icon('trophy')} Kỷ lục cá nhân (PR)</h3>
+      <h3 class="card-title" id="h-pr">Kỷ lục cá nhân (PR)</h3>
       ${prs.length ? `<ul class="rows">${prs.map((p) => `<li><span class="pr-badge">${icon('trophy')}</span>
         <div class="nm"><strong>${esc(p.name)}</strong><small>1RM ước tính ${fmt(p.bestE1RM)} kg · ${p.totalSets} set</small></div>
         <div class="vl">${fmt(p.maxWeight, 2)} kg × ${p.maxWeightReps}<small>${L.fmtDateShort(p.maxWeightDate)}</small></div></li>`).join('')}</ul>`
@@ -1849,7 +1861,7 @@ function renderSettings() {
     ${pageHead('Sổ Gym HFI · v' + APP_VERSION, 'Cài đặt')}
 
     <section class="card" aria-labelledby="h-profile">
-      <h3 class="card-title" id="h-profile">${icon('scale')} Hồ sơ cá nhân &amp; Sinh trắc</h3>
+      <h3 class="card-title" id="h-profile">Hồ sơ cá nhân &amp; Sinh trắc</h3>
       <div class="stack">
         <div class="form-grid">
           <label class="field"><span>Họ tên / Học viên</span><input data-set="profile.name" value="${esc(p.name || '')}" placeholder="vd: Duy Anh" autocomplete="off"></label>
@@ -1869,7 +1881,7 @@ function renderSettings() {
     </section>
 
     <section class="card" aria-labelledby="h-targets">
-      <h3 class="card-title" id="h-targets">${icon('target')} Mục tiêu dinh dưỡng / ngày</h3>
+      <h3 class="card-title" id="h-targets">Mục tiêu dinh dưỡng / ngày</h3>
       <div class="switch-row"><span class="lbl">Tự động theo bảng tính HFI<small>Tính lại khi đổi cân nặng, % mỡ, mục tiêu</small></span><input type="checkbox" class="switch" data-set="targets.auto" id="set-auto" ${t.auto ? 'checked' : ''} aria-label="Tự động theo HFI"></div>
       <div class="form-grid four" style="margin-top:8px">
         <label class="field"><span>Kcal</span><input data-set="targets.kcal" data-type="num" data-min="800" data-max="8000" inputmode="numeric" value="${t.kcal}" id="set-kcal"></label>
@@ -1882,7 +1894,7 @@ function renderSettings() {
     </section>
 
     <section class="card" aria-labelledby="h-training">
-      <h3 class="card-title" id="h-training">${icon('timer')} Tập luyện</h3>
+      <h3 class="card-title" id="h-training">Tập luyện</h3>
       <div class="form-grid">
         <label class="field"><span>Nghỉ mặc định</span><select data-set="restDefault" data-type="num" id="set-rest">${[45, 60, 90, 120, 150, 180, 240].map((v) => `<option value="${v}" ${s.restDefault === v ? 'selected' : ''}>${v} giây</option>`).join('')}</select></label>
         <label class="field"><span>Bước tăng tạ</span><select data-set="increment" data-type="num" id="set-increment">${[1, 1.25, 2.5, 5].map((v) => `<option value="${v}" ${s.increment === v ? 'selected' : ''}>${fmt(v, 2)} kg</option>`).join('')}</select></label>
@@ -1896,7 +1908,7 @@ function renderSettings() {
     </section>
 
     <section class="card" aria-labelledby="h-backup">
-      <h3 class="card-title" id="h-backup">${icon('shield')} Sao lưu &amp; khôi phục</h3>
+      <h3 class="card-title" id="h-backup">Sao lưu &amp; Khôi phục</h3>
       <div class="backup-grid">
         <button type="button" class="btn" data-action="export-json" id="btn-export-json">${icon('download')} Xuất dữ liệu (JSON)</button>
         <button type="button" class="btn" data-action="export-csv" id="btn-export-csv">${icon('download')} Xuất lịch sử tập (CSV)</button>
@@ -1911,7 +1923,7 @@ function renderSettings() {
     </section>
 
     <section class="card" aria-labelledby="h-info">
-      <h3 class="card-title" id="h-info">${icon('list')} Thông tin ứng dụng</h3>
+      <h3 class="card-title" id="h-info">Thông tin ứng dụng</h3>
       <dl class="kv">
         <dt>Phiên bản</dt><dd>${APP_VERSION} (HFI – Y PNT)</dd>
         <dt>Chế độ offline</dt><dd id="info-sw">Đang kiểm tra…</dd>
@@ -1923,7 +1935,7 @@ function renderSettings() {
     </section>
 
     <section class="card" aria-labelledby="h-install">
-      <h3 class="card-title" id="h-install">${icon('share')} Cài lên iPhone</h3>
+      <h3 class="card-title" id="h-install">Cài lên iPhone</h3>
       <ol class="steps">
         <li><span>Mở trang web của app bằng <b>Safari</b>.</span></li>
         <li><span>Nhấn nút <b>Chia sẻ</b> ${icon('share')} ở thanh dưới.</span></li>
@@ -2268,7 +2280,7 @@ const actions = {
   // Chung
   'close-sheet': () => sheet.close(),
   seg: (el) => {
-    const group = el.closest('.seg');
+    const group = el.closest('[data-seg]');
     group.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === el)));
     segHandlers[group.dataset.seg]?.(el.dataset.value);
   },

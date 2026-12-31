@@ -99,6 +99,7 @@ async function run() {
     await page.click('#sheet-close');
     await new Promise((r) => setTimeout(r, 320));
 
+    await page.evaluate(() => document.querySelector('#btn-start-session')?.scrollIntoView({ block: 'center' }));
     await page.click('#btn-start-session');
     await page.waitForSelector('#ex-card-0');
     await page.click('#ex-card-0 .set[data-si="0"] .set-num');
@@ -141,6 +142,9 @@ async function run() {
     await page.waitForFunction((b) => Number(document.querySelector('#kcal-eaten')?.textContent.replace(/\./g, '')) > b, {}, kcalBefore);
     const kcalAfter = await page.evaluate(() => Number(document.querySelector('#kcal-eaten').textContent.replace(/\./g, '')));
     assert.equal(kcalAfter - kcalBefore, 408, `1 bát Phở bò tái phải cộng 408 kcal, thực tế ${kcalAfter - kcalBefore}`);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await new Promise((r) => setTimeout(r, 340));
+    await page.screenshot({ path: path.join(OUT, 'v2-02a-nutrition-ring.png') });
     await checkNoOverflow(page, 'nutrition-log');
 
     // Chuyển sub-tab Tính HFI / PNT

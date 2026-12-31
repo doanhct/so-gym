@@ -2,7 +2,7 @@
 
 Ứng dụng web dạng **Progressive Web App (PWA)** xây dựng trên toàn bộ hệ thống kiến thức & công thức từ bộ công cụ PT **HFI – Đại học Y khoa Phạm Ngọc Thạch** (`Gym tool HFI - Y PNT`), viết thuần bằng **HTML5, CSS3 và Vanilla JavaScript (ES Modules)** — không cần build step, không gọi CDN ngoài, tối ưu cài lên Màn hình chính iPhone (iOS Safari).
 
-## Tính năng nổi bật (v2.0.0)
+## Tính năng nổi bật (v2.1.0 · Giao diện Obsidian Pro)
 
 1. **Tập luyện (Workout · PT Nguyễn Công & HFI)**
    - **Kho 167 bài tập chuẩn HFI** chia đủ **9 nhóm**: Ngực, Lưng, Tay trước, Tay sau, Vai, Chân & Mông, Bụng (Core), **Cải thiện linh hoạt & Phục hồi (Mobility/Rehab)** và **Cardio** (lọc nhanh theo nhóm, tìm kiếm tiếng Việt không dấu).

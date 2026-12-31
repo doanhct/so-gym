@@ -85,8 +85,17 @@ async function run() {
       const keys = (await cache.keys()).map((r) => new URL(r.url).pathname);
       return { active: !!reg.active, cacheNames, cachedCount: keys.length };
     });
-    assert.ok(swInfo.active && swInfo.cachedCount >= 16, `SW phải cache >=16 file, thực tế ${swInfo.cachedCount}`);
-    console.log(`✓ Service Worker v2 active, đã cache ${swInfo.cachedCount} tài nguyên (${swInfo.cacheNames.join(', ')})`);
+    assert.ok(swInfo.active && swInfo.cachedCount >= 20, `SW phải cache >=20 file, thực tế ${swInfo.cachedCount}`);
+    console.log(`✓ Service Worker v2.2 active, đã cache ${swInfo.cachedCount} tài nguyên (${swInfo.cacheNames.join(', ')})`);
+
+    // Kiểm tra khóa chống phóng to thu nhỏ trên mobile/iOS
+    const zoomGuard = await page.evaluate(() => ({
+      vp: document.querySelector('meta[name="viewport"]')?.getAttribute('content') || '',
+      ta: getComputedStyle(document.body).touchAction,
+    }));
+    assert.ok(zoomGuard.vp.includes('maximum-scale=1') && zoomGuard.vp.includes('user-scalable=no'), `Viewport chưa khóa zoom: ${zoomGuard.vp}`);
+    assert.equal(zoomGuard.ta, 'manipulation', `body touch-action phải là manipulation, thực tế ${zoomGuard.ta}`);
+    console.log('✓ Khóa chống phóng to thu nhỏ (viewport + touch-action: manipulation) OK');
 
     await page.reload({ waitUntil: 'networkidle0' });
     await page.waitForFunction(() => document.documentElement.dataset.ready === '1');
@@ -128,6 +137,22 @@ async function run() {
     await page.click('#rest-stop');
     console.log('✓ Tập luyện v2: máy tính RPE/%1RM, RIR tự động, đánh giá tạ Nhẹ/Vừa/Nặng, đồng hồ nghỉ OK');
 
+    // 2b. AI Coach Offline + Playbook (96 kịch bản) + Copy Prompt
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.click('#btn-ai-coach');
+    await page.waitForSelector('#ai-offline-results .pb-card');
+    await page.click('[data-sa="flag"][data-flag="binge"]');
+    await new Promise((r) => setTimeout(r, 120));
+    await page.screenshot({ path: path.join(OUT, 'v2-05-ai-coach-offline.png') });
+    await checkNoOverflow(page, 'ai-coach-offline');
+    await page.click('[data-sa="tab"][data-tab="playbook"]');
+    await page.waitForSelector('#pb-search');
+    const pbCount = await page.evaluate(() => document.querySelectorAll('#ai-playbook-panel .pb-card').length);
+    assert.ok(pbCount >= 90, `Playbook phải hiển thị >= 90 kịch bản, thực tế ${pbCount}`);
+    await page.click('#sheet-close');
+    await new Promise((r) => setTimeout(r, 320));
+    console.log(`✓ AI Coach Offline & Playbook (${pbCount} kịch bản) OK`);
+
     // 3. Dinh dưỡng: Nhật ký (thêm Phở bò tái 1 phần) + Tính HFI & Lâm sàng + Quy đổi PNT
     await page.click('#nav-nutrition');
     await page.waitForSelector('#kcal-eaten');
@@ -146,6 +171,42 @@ async function run() {
     await new Promise((r) => setTimeout(r, 340));
     await page.screenshot({ path: path.join(OUT, 'v2-02a-nutrition-ring.png') });
     await checkNoOverflow(page, 'nutrition-log');
+
+    // 3b. Chụp ảnh đoán Macro: Offline Fallback (chưa có key) + nén ảnh 1400×900 -> 1024px JPEG
+    const sampleImgPath = path.join(OUT, 'sample-meal.png');
+    await page.evaluate(async () => {
+      const c = document.createElement('canvas');
+      c.width = 1400;
+      c.height = 900;
+      const g = c.getContext('2d');
+      g.fillStyle = '#332211';
+      g.fillRect(0, 0, 1400, 900);
+      g.fillStyle = '#f59e0b';
+      g.beginPath();
+      g.arc(700, 450, 260, 0, Math.PI * 2);
+      g.fill();
+      window.__samplePng = c.toDataURL('image/png').split(',')[1];
+    });
+    const pngBase64 = await page.evaluate(() => window.__samplePng);
+    await fs.writeFile(sampleImgPath, Buffer.from(pngBase64, 'base64'));
+
+    await page.click('#btn-photo-macro');
+    await page.waitForSelector('#ai-photo-camera');
+    const camAttrs = await page.evaluate(() => {
+      const inp = document.querySelector('#ai-photo-camera');
+      return { accept: inp.getAttribute('accept'), capture: inp.getAttribute('capture') };
+    });
+    assert.equal(camAttrs.accept, 'image/*');
+    assert.equal(camAttrs.capture, 'environment');
+    const camInput = await page.$('#ai-photo-camera');
+    await camInput.uploadFile(sampleImgPath);
+    await page.waitForSelector('#photo-status-banner');
+    const compText = await page.evaluate(() => document.querySelector('.photo-meta')?.textContent || '');
+    assert.ok(compText.includes('1024×658'), `Ảnh 1400×900 phải nén về 1024×658, thực tế: ${compText}`);
+    await checkNoOverflow(page, 'photo-macro-offline-fallback');
+    await page.click('#sheet-close');
+    await new Promise((r) => setTimeout(r, 320));
+    console.log(`✓ Chụp ảnh Macro (Fallback Offline + nén ảnh client ${compText.trim().split(' ')[0]}) OK`);
 
     // Chuyển sub-tab Tính HFI / PNT
     await page.click('[data-seg="n-subtab"] button[data-value="calc"]');
@@ -185,36 +246,146 @@ async function run() {
     await checkNoOverflow(page, 'progress');
     console.log(`✓ Tiến bộ v2: Check-in Client (73,8 kg · 18,8% mỡ · 8.500 bước), bảng tuần & 3 biểu đồ SVG OK`);
 
-    // 5. Cài đặt & Sao lưu JSON round-trip
+    // 5. Cài đặt: Gemini API Key (Ẩn/Hiện, Lưu, không rò rỉ trong Backup JSON) + Sao lưu JSON round-trip
     await page.click('#nav-settings');
+    await page.waitForSelector('#ai-api-key-input');
+    await page.type('#ai-api-key-input', 'AIzaSyTestLocalKey1234567890');
+    await page.click('#btn-toggle-key');
+    assert.equal(await page.evaluate(() => document.querySelector('#ai-api-key-input').type), 'text');
+    await page.click('#btn-toggle-key');
+    assert.equal(await page.evaluate(() => document.querySelector('#ai-api-key-input').type), 'password');
+    await page.click('#btn-save-api-key');
+    await page.waitForFunction(() => document.querySelector('#ai-key-status')?.textContent.includes('Sẵn sàng'));
+    await page.screenshot({ path: path.join(OUT, 'v2-07-settings-key.png') });
+
     await page.waitForSelector('#info-sw');
     await page.waitForFunction(() => document.querySelector('#info-sw').textContent.includes('Sẵn sàng'));
     const rt = await page.evaluate(async () => {
       const b = await window.SoGym.buildBackupObject();
+      const rawJson = JSON.stringify(b);
       await window.SoGym.db.clearStores(['sessions', 'foodLogs', 'weights']);
-      await window.SoGym.importBackup(JSON.parse(JSON.stringify(b)));
+      await window.SoGym.importBackup(JSON.parse(rawJson));
       return {
         ex: window.SoGym.state.exercises.length,
         foods: window.SoGym.state.foods.length,
         ses: window.SoGym.state.sessions.length,
         origSes: b.data.sessions.length,
+        leakedKey: rawJson.includes('AIzaSyTestLocalKey'),
       };
     });
     assert.equal(rt.ses, rt.origSes);
+    assert.equal(rt.leakedKey, false, 'API key tuyệt đối không được xuất vào file JSON sao lưu');
     assert.ok(rt.ex >= 167 && rt.foods >= 189);
     await checkNoOverflow(page, 'settings');
-    console.log(`✓ Cài đặt & Backup v2: ${rt.ex} bài tập, ${rt.foods} món ăn, Export/Import JSON khôi phục ${rt.ses} buổi OK`);
+    console.log(`✓ Cài đặt & Backup v2.2: Gemini API Key (Ẩn/Hiện/Lưu, không rò rỉ JSON), ${rt.ex} bài tập, ${rt.foods} món ăn OK`);
+
+    // 5b. Kiểm thử chế độ ONLINE với Gemini API được giả lập cục bộ (AI Coach Online + Photo Macro JSON + 429 Fallback)
+    let interceptActive = true;
+    await page.setRequestInterception(true);
+    let mockMode = 'ok';
+    page.on('request', (req) => {
+      if (!interceptActive) return;
+      const u = req.url();
+      if (u.startsWith('https://generativelanguage.googleapis.com/')) {
+        const corsHeaders = {
+          'access-control-allow-origin': '*',
+          'access-control-allow-methods': 'POST, OPTIONS',
+          'access-control-allow-headers': 'content-type',
+        };
+        if (req.method() === 'OPTIONS') {
+          req.respond({ status: 204, headers: corsHeaders, body: '' });
+          return;
+        }
+        if (mockMode === 'quota') {
+          req.respond({ status: 429, headers: corsHeaders, contentType: 'application/json', body: JSON.stringify({ error: { message: 'Quota exceeded' } }) });
+          return;
+        }
+        const post = req.postData() || '';
+        const isVision = post.includes('inline_data');
+        const text = isVision
+          ? JSON.stringify({
+              ten_mon: 'Cơm gà xối mỡ',
+              khoi_luong_g: 400,
+              kcal: 680,
+              protein_g: 36,
+              carb_g: 74,
+              fat_g: 26,
+              do_tin_cay: 'cao',
+              ghi_chu_sai_so: 'Lượng dầu chiên da gà có thể chênh ±15% tùy quán.',
+            })
+          : '- Buổi tập hôm nay tốt: đạt 100kg×8 ở RPE 8, cảm giác tạ nhẹ → buổi tới tăng +2.5kg.\n- Dinh dưỡng đang ổn, nhớ bổ sung thêm ~30g đạm vào bữa phụ để đủ mục tiêu HFI.\n- Cân nặng giảm đều 73.8kg, giữ nguyên kế hoạch hiện tại chưa cần Deload.';
+        req.respond({
+          status: 200,
+          headers: corsHeaders,
+          contentType: 'application/json',
+          body: JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }),
+        });
+        return;
+      }
+      req.continue();
+    });
+
+    // Test AI Coach Online + 429 Fallback
+    await page.click('#nav-workout');
+    await page.waitForSelector('#btn-ai-coach');
+    await page.click('#btn-ai-coach');
+    await page.waitForSelector('#btn-ai-analyze');
+    await new Promise((r) => setTimeout(r, 300));
+    await page.click('#btn-ai-analyze');
+    await page.waitForSelector('#ai-online-answer');
+    await page.screenshot({ path: path.join(OUT, 'v2-05b-ai-coach-online.png') });
+    mockMode = 'quota';
+    await page.click('#btn-ai-analyze');
+    await page.waitForSelector('#ai-offline-results .pb-card');
+    const fbTxt = await page.evaluate(() => document.querySelector('#ai-coach-mode')?.textContent || '');
+    assert.ok(fbTxt.includes('Offline Advice Playbook'), `Lỗi 429 phải tự chuyển Offline Playbook, thực tế: ${fbTxt}`);
+    await page.click('#sheet-close');
+    await new Promise((r) => setTimeout(r, 320));
+    console.log('✓ AI Coach Online (Gemini) & Tự động Fallback Offline khi hết quota (429) OK');
+
+    // Test Photo Macro Online JSON + quy đổi ghi chú "ít dầu, nửa chén" + lưu nhật ký
+    mockMode = 'ok';
+    await page.click('#nav-nutrition');
+    await page.waitForSelector('[data-seg="n-subtab"] button[data-value="log"]');
+    await page.click('[data-seg="n-subtab"] button[data-value="log"]');
+    await page.waitForSelector('#btn-photo-macro');
+    const kcalPrePhoto = await page.evaluate(() => Number(document.querySelector('#kcal-eaten').textContent.replace(/\./g, '')));
+    await page.click('#btn-photo-macro');
+    await page.waitForSelector('#ai-photo-camera');
+    const camInput2 = await page.$('#ai-photo-camera');
+    await camInput2.uploadFile(sampleImgPath);
+    await page.waitForSelector('#photo-confidence');
+    await page.type('#pm-note', 'nửa chén, ít dầu');
+    await page.click('#btn-apply-note');
+    await new Promise((r) => setTimeout(r, 150));
+    const adjustedKcal = await page.evaluate(() => Number(document.querySelector('#pm-kcal').value));
+    assert.ok(adjustedKcal > 150 && adjustedKcal < 350, `Nửa chén + ít dầu phải giảm từ 680 xuống ~300 kcal, thực tế ${adjustedKcal}`);
+    await page.screenshot({ path: path.join(OUT, 'v2-06-photo-macro.png') });
+    await checkNoOverflow(page, 'photo-macro-online');
+    await page.click('#btn-save-photo-log');
+    await page.waitForFunction((b) => Number(document.querySelector('#kcal-eaten')?.textContent.replace(/\./g, '')) > b, {}, kcalPrePhoto);
+    console.log(`✓ Chụp ảnh đoán Macro Online (JSON → chỉnh "nửa chén, ít dầu" = ${adjustedKcal} kcal → lưu nhật ký) OK`);
+
+    // Xóa API key test trước khi kiểm thử Offline hoàn toàn
+    await page.click('#nav-settings');
+    await page.waitForSelector('#btn-clear-api-key');
+    await page.click('#btn-clear-api-key');
+    await page.waitForFunction(() => document.querySelector('#ai-key-status')?.textContent.includes('Offline'));
 
     // 6. Chế độ máy bay (Offline reload)
+    interceptActive = false;
+    await page.setRequestInterception(false);
     await page.setOfflineMode(true);
     await page.goto(`${url}/#workout`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => document.documentElement.dataset.ready === '1');
     assert.ok(await page.evaluate(() => !!document.querySelector('#ex-card-0 .set[data-si="0"].done')));
-    console.log('✓ Chế độ máy bay (Offline reload): SW v2 & IndexedDB hoạt động hoàn hảo');
+    console.log('✓ Chế độ máy bay (Offline reload): SW v2.2 & IndexedDB hoạt động hoàn hảo');
 
-    assert.equal(externalRequests.length, 0, `Không được gọi CDN ngoài: ${externalRequests.join(', ')}`);
-    assert.equal(errors.length, 0, `Lỗi runtime:\n${errors.join('\n')}`);
-    console.log('✓ 0 request ngoài, 0 lỗi console, 0 tràn ngang trên màn hình 390px');
+    const realExternal = externalRequests.filter((u) => !u.startsWith('https://generativelanguage.googleapis.com/'));
+    const realErrors = errors.filter((e) => !e.includes('status of 429'));
+    assert.equal(realExternal.length, 0, `Không được gọi CDN ngoài: ${realExternal.join(', ')}`);
+    assert.equal(realErrors.length, 0, `Lỗi runtime:\n${realErrors.join('\n')}`);
+    console.log('✓ 0 request CDN ngoài, 0 lỗi console, 0 tràn ngang trên màn hình 390px');
   } finally {
     await browser.close();
     server.close();

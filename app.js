@@ -7,8 +7,15 @@ import * as L from './logic.js';
 import { buildSampleData, SAMPLE_EXERCISES, SAMPLE_FOODS, SAMPLE_TEMPLATES } from './seed.js';
 import { lineChart, barChart, ringChart } from './charts.js';
 import { renderCalculatorSubtab, renderExchangeSubtab, openRpeRmSheet } from './tools_ui.js';
+import {
+  renderAiSettingsCard,
+  handleAiSettingsAction,
+  handleAiModelChange,
+  openAiCoachSheet,
+  openFoodPhotoSheet,
+} from './ai_ui.js';
 
-const APP_VERSION = '2.1.0';
+const APP_VERSION = '2.2.0';
 
 /* ========================================================================
    Tiện ích
@@ -367,6 +374,7 @@ function renderWorkout() {
   state.w.session = session;
   const ws = L.startOfWeek(date);
   const headBtns = `
+    <button type="button" class="ai-btn-pill" data-action="open-ai-coach" id="btn-ai-coach" aria-label="Mở AI Coach">${icon('sparkle', 'sm')}<span>AI Coach</span></button>
     <button type="button" class="icon-btn" data-action="open-rpe-calc" id="btn-rpe-calc" aria-label="Tính REP theo RPE và %1RM">${icon('calc')}</button>
     <button type="button" class="icon-btn" data-action="manage-templates" id="btn-manage-templates" aria-label="Quản lý lịch tập và thư viện bài tập">${icon('calendar')}</button>`;
   $('#workout-view').innerHTML = `
@@ -1322,6 +1330,9 @@ async function renderNutrition() {
             ${macroBar('Chất xơ', tot.fiber, fiberTarget, 'g-fiber', 'var(--fiber)')}
           </div>
         </div>
+        <div class="photo-cta-bar">
+          <button type="button" class="btn block" data-action="open-photo-macro" id="btn-photo-macro">${icon('camera', 'sm')} Chụp / Chọn ảnh món ăn</button>
+        </div>
       </section>
       ${MEALS.map((m) => mealCardHtml(m, logs.filter((l) => l.meal === m.id))).join('')}`;
   } else if (sub === 'calc') {
@@ -1330,8 +1341,9 @@ async function renderNutrition() {
     body = renderExchangeSubtab(state);
   }
 
+  const nHeadBtns = `<button type="button" class="ai-btn-pill" data-action="open-ai-coach" id="btn-ai-coach-n" aria-label="Mở AI Coach">${icon('sparkle', 'sm')}<span>AI Coach</span></button>`;
   $('#nutrition-view').innerHTML = `
-    ${pageHead(sub === 'log' ? esc(`${dateLabel(date)} · ${L.fmtDateShort(date)}`) : sub === 'calc' ? 'Công thức HFI &amp; ĐH Y khoa PNT' : '13 bước · 258 thực phẩm PNT', 'Dinh dưỡng')}
+    ${pageHead(sub === 'log' ? esc(`${dateLabel(date)} · ${L.fmtDateShort(date)}`) : sub === 'calc' ? 'Công thức HFI &amp; ĐH Y khoa PNT' : '13 bước · 258 thực phẩm PNT', 'Dinh dưỡng', nHeadBtns)}
     ${underlineTabsHtml('n-subtab', [['log', 'Nhật ký'], ['calc', 'Bảng tính HFI'], ['exchange', 'Quy đổi PNT']], sub)}
     ${body}`;
 }
@@ -1700,8 +1712,9 @@ function renderProgress() {
   const wChange = w30.change;
   const wGood = wChange === null || wChange === 0 ? '' : (goal === 'bulk' ? wChange > 0 : goal === 'cut' ? wChange < 0 : Math.abs(wChange) < 0.5) ? 'good' : 'bad';
 
+  const pHeadBtns = `<button type="button" class="ai-btn-pill" data-action="open-ai-coach" id="btn-ai-coach-p" aria-label="Mở AI Coach">${icon('sparkle', 'sm')}<span>AI Coach</span></button>`;
   $('#progress-view').innerHTML = `
-    ${pageHead('Nhật ký Client &amp; Kỷ lục', 'Tiến bộ')}
+    ${pageHead('Nhật ký Client &amp; Kỷ lục', 'Tiến bộ', pHeadBtns)}
     <div class="kpi-strip">
       <div class="kpi-cell"><span class="k">Buổi tuần này</span><span class="v">${cur.sessions}</span><span class="d">Tuần trước ${prev.sessions}</span></div>
       <div class="kpi-cell"><span class="k">Volume tuần</span><span class="v">${fmt(cur.volume / 1000, 1)}<small>tấn</small></span><span class="d ${volDelta === null ? '' : volDelta >= 0 ? 'good' : 'bad'}">${volDelta === null ? '—' : `${volDelta >= 0 ? '+' : ''}${volDelta}%`}</span></div>
@@ -1860,6 +1873,8 @@ function renderSettings() {
   $('#settings-view').innerHTML = `
     ${pageHead('Sổ Gym HFI · v' + APP_VERSION, 'Cài đặt')}
 
+    ${renderAiSettingsCard()}
+
     <section class="card" aria-labelledby="h-profile">
       <h3 class="card-title" id="h-profile">Hồ sơ cá nhân &amp; Sinh trắc</h3>
       <div class="stack">
@@ -1991,6 +2006,10 @@ function recomputeTargetsIfAuto() {
 }
 
 function onSettingChange(e) {
+  if (e.target.dataset.change === 'ai-model') {
+    handleAiModelChange(e.target.value, toast);
+    return;
+  }
   const el = e.target.closest('[data-set]');
   if (!el) return;
   const path = el.dataset.set;
@@ -2277,6 +2296,30 @@ const actions = {
   'restore-sample': restoreSample,
   'clear-history': clearHistory,
   'test-sound': () => { audio.unlock(); setTimeout(() => audio.done(), 60); },
+  // AI Coach & Chụp ảnh Macro
+  'open-ai-coach': () =>
+    openAiCoachSheet({
+      sheet,
+      state,
+      db,
+      toast,
+      onGoSettings: () => { location.hash = '#settings'; },
+    }),
+  'open-photo-macro': () =>
+    openFoodPhotoSheet({
+      sheet,
+      state,
+      db,
+      uid,
+      mealId: defaultMeal(),
+      toast,
+      onSaved: () => { if (state.tab === 'nutrition') renderNutrition(); },
+      onOpenLocalPicker: (meal) => openFoodPicker(meal),
+      onGoSettings: () => { location.hash = '#settings'; },
+    }),
+  'toggle-api-key': () => handleAiSettingsAction('toggle-api-key', { toast, renderSettings }),
+  'save-api-key': () => handleAiSettingsAction('save-api-key', { toast, renderSettings }),
+  'clear-api-key': () => handleAiSettingsAction('clear-api-key', { toast, renderSettings }),
   // Chung
   'close-sheet': () => sheet.close(),
   seg: (el) => {
@@ -2286,7 +2329,30 @@ const actions = {
   },
 };
 
+function lockMobileZoom() {
+  // Chặn cử chỉ pinch-zoom trên Safari iOS (gesturestart/change/end + chạm 2 ngón)
+  for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) {
+    document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+  }
+  document.addEventListener('touchstart', (e) => {
+    if (e.touches && e.touches.length > 1) e.preventDefault();
+  }, { passive: false });
+
+  // Chặn bấm đúp nhanh gây phóng to ngoài ý muốn (giữ nguyên thao tác chạm nút/nhập liệu bình thường)
+  let lastTouchEnd = 0;
+  document.addEventListener('touchend', (e) => {
+    const tag = e.target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    const now = Date.now();
+    if (now - lastTouchEnd <= 300) {
+      e.preventDefault();
+    }
+    lastTouchEnd = now;
+  }, { passive: false });
+}
+
 function bindEvents() {
+  lockMobileZoom();
   document.addEventListener('click', (e) => {
     const el = e.target.closest('[data-action]');
     if (!el || el.disabled) return;

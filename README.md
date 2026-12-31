@@ -2,31 +2,31 @@
 
 Ứng dụng web dạng **Progressive Web App (PWA)** xây dựng trên toàn bộ hệ thống kiến thức & công thức từ bộ công cụ PT **HFI – Đại học Y khoa Phạm Ngọc Thạch** (`Gym tool HFI - Y PNT`), viết thuần bằng **HTML5, CSS3 và Vanilla JavaScript (ES Modules)** — không cần build step, không gọi CDN ngoài, tối ưu cài lên Màn hình chính iPhone (iOS Safari).
 
-## Tính năng nổi bật (v2.1.0 · Giao diện Obsidian Pro)
+## Tính năng nổi bật (v2.2.0 · Obsidian Pro + AI Coach & Quét ảnh Macro)
 
-1. **Tập luyện (Workout · PT Nguyễn Công & HFI)**
-   - **Kho 167 bài tập chuẩn HFI** chia đủ **9 nhóm**: Ngực, Lưng, Tay trước, Tay sau, Vai, Chân & Mông, Bụng (Core), **Cải thiện linh hoạt & Phục hồi (Mobility/Rehab)** và **Cardio** (lọc nhanh theo nhóm, tìm kiếm tiếng Việt không dấu).
-   - **2 bộ lịch mẫu sẵn có** chuyển đổi trong 1 chạm: **Push/Pull/Legs 6 buổi** và **Lịch PT Nguyễn Công 4 buổi** (`Full Body 1/2`, `Thân dưới 1/2`); hỗ trợ tự thêm/sửa/xoá bài tập & buổi tập.
-   - Ghi nhận chi tiết từng set: `kg`, `reps`, **RPE** (1–10) → tự tính **RIR (`10 − RPE`)**, **Đánh giá tạ (`Nhẹ` / `Vừa` / `Nặng`)**, **Tempo (`3-1-1-0`)**, ghi chú & checkbox hoàn thành.
-   - **Gợi ý Progressive Overload** tự động từ buổi gần nhất (kết hợp khoảng reps, RPE và đánh giá tạ `Nhẹ`).
-   - **Máy tính REP theo RPE & %1RM**: tích hợp ngay trên thanh Tập luyện (lấy 1RM ước tính từ kỷ lục bài tập, đánh dấu vùng `80–85%` phát triển cơ tối ưu).
-   - **Đồng hồ nghỉ (Rest Timer)**: `60s`, `90s`, `2p`, `3p`, `−15s`/`+15s`, âm báo Web Audio API và rung khi hết giờ.
+1. **AI Coach Lai Online / Offline & Offline Advice Playbook (96 kịch bản)**
+   - **Cài đặt Gemini API Key cục bộ** ngay trong tab Cài đặt (lưu `localStorage`, nút **Ẩn/Hiện**, **Xóa key**, chọn model Gemini, **không** hardcode và **không** xuất kèm file JSON sao lưu).
+   - Tự động gom bối cảnh thực tế: log tập gần nhất (sets, reps, RPE, tempo, so sánh với buổi trước), macro/món ăn hôm nay và xu hướng cân nặng/bước chân/ghi chú.
+   - **Có mạng + API key**: gọi trực tiếp Google Gemini API trả lời súc tích 5–7 dòng thực chiến, có loading và thông báo lỗi rõ ràng.
+   - **Offline / chưa có key / hết quota / lỗi API**: tự động chuyển sang kho **Offline Advice Playbook** độc lập ([ai_playbook.js](ai_playbook.js)) với **96 kịch bản** chia theo 9 nhóm tag (xả bữa/vượt calo-carb-fat, thiếu đạm/thâm hụt vượt 50×FM, giảm rep đột ngột, tăng rep bất thường, biến động tạ, RPE nhảy vọt/thấp, tempo lệch, cân nước vs mỡ, ngủ kém/mệt mỏi tích lũy, deload/refeed/diet break/giữ kế hoạch) kèm nút **Copy Prompt** 1 chạm.
 
-2. **Dinh dưỡng (Nutrition · 3 chế độ)**
-   - **Nhật ký bữa ăn**: theo dõi **5 chỉ số** (**Calo, Protein, Carb, Fat, Chất xơ/Fiber**); tích hợp **189 thực phẩm chuẩn HFI** (chia 7 nhóm kể cả thực phẩm bổ sung & món ăn ngoài như phở, bún, bánh mì, cơm rang theo `gram` hoặc `phần/bát`), hỗ trợ tạo món mới.
-   - **Bảng tính PT HFI & Dinh dưỡng Lâm sàng ĐH Y khoa PNT**:
-     - **PT HFI**: `BMI`, `LBM`, `FM`, `FFMI`, **BMR Katch-McArdle & Mifflin-St Jeor**, **4 công thức TDEE** (`NEAT + EAT` và `PAL = LF + EF`), **giới hạn thâm hụt an toàn (`50 kcal × kg mỡ`, khuyến nghị 80%)** tự động cảnh báo nguy cơ mất cơ, phân tích mô **80% mỡ / 20% cơ**, dự báo số tuần đạt `% mỡ` & `FFMI mục tiêu` (kèm mô hình **Lyle McDonald**), và **Lộ trình giảm cân có Diet Break 2 tuần**.
-     - **Lâm sàng ĐH Y khoa PNT** *(tham khảo, cần thẩm định bác sĩ)*: tính năng lượng cho **Phụ nữ mang thai** (3 tam cá nguyệt theo BMI trước thai), **Phụ nữ cho con bú** (+500 / +675 kcal), và **Người trưởng thành bệnh lý** (tra bảng CHCB theo giới/tuổi + hệ số bệnh lý & sốt/khó thở).
-   - **Thực đơn dinh dưỡng quy đổi (ĐH Y khoa PNT — 13 bước)**: tự động tính số **Đơn vị chuyển đổi (ĐVCĐ)** cho Ngũ cốc (`/20`), Thịt/cá/trứng/đậu (`/7`), Dầu/mỡ/bơ (`/5`), Rau, Trái cây, Sữa, Gia vị và quy đổi trực tiếp ra **gram** với **258 thực phẩm thuộc 8 nhóm chuẩn ĐH Y khoa PNT**.
+2. **Chụp ảnh đoán Macro (Camera sau iPhone + Fallback Offline)**
+   - Nút **Chụp / Chọn ảnh món ăn** ngay trong tab Dinh dưỡng (`accept="image/*" capture="environment"`), tự động nén ảnh phía client (`maxWidth: 1024px`, JPEG `0.75`).
+   - Gọi Gemini Vision ép trả JSON chuẩn (`ten_mon`, `khoi_luong_g`, `kcal`, `protein_g`, `carb_g`, `fat_g`, `do_tin_cay`, `ghi_chu_sai_so`), mở form chỉnh sửa nhanh có quy đổi theo gram, tỷ lệ phần (`½`, `¾`, `100%`, `1,5×`) và ghi chú tiếng Việt (*ít dầu, nửa chén, bỏ da, ít cơm…*) trước khi lưu vào nhật ký.
+   - Khi offline/chưa có key/lỗi API: giữ ảnh đối chiếu, báo rõ nguyên nhân và mở sẵn form nhập tay hoặc nút chọn nhanh từ 189 món HFI.
 
-3. **Tiến bộ & Nhật ký Client**
-   - **Check-in hằng ngày**: Cân nặng (`kg`), **% Mỡ (`%BDF`)**, **Số bước chân**, mở rộng **7 số đo các vòng** (`Eo`, `Bụng 1`, `Bụng 2`, `Mông`, `Đùi`, `Tay duỗi`, `Ngực`) và ghi chú thể trạng/giấc ngủ.
-   - **Bảng Tổng quan theo tuần**: trung bình tuần của Cân nặng, `% Mỡ`, `LBM`, Bước chân, Số buổi & Volume.
-   - **3 biểu đồ SVG thuần** (không cần mạng): Cân nặng / LBM / `% Mỡ` / Vòng eo, Volume tuần, Tiến trình bài tập (`Tạ cao nhất`, `1RM ước tính`, `Volume`) và bảng **Kỷ lục cá nhân (PR)**.
+3. **Tập luyện (Workout · PT Nguyễn Công & HFI)**
+   - **Kho 167 bài tập chuẩn HFI** chia đủ **9 nhóm**, **2 bộ lịch mẫu** (PPL 6 buổi & PT Nguyễn Công 4 buổi), log sets/reps/RPE/RIR/Tempo/Đánh giá tạ (`Nhẹ`/`Vừa`/`Nặng`), Progressive Overload, Máy tính RPE/%1RM và Đồng hồ nghỉ Web Audio API.
 
-4. **Cài đặt & Sao lưu**
-   - Hồ sơ cá nhân/học viên, mục tiêu calo/macro/chất xơ, cài đặt nghỉ mặc định.
-   - **Xuất JSON**, **Xuất lịch sử tập CSV**, **Xuất nhật ký cơ thể CSV**, **Nhập JSON**, **Khôi phục dữ liệu mẫu** và **Xoá lịch sử**.
+4. **Dinh dưỡng (Nutrition · 3 chế độ)**
+   - **Nhật ký bữa ăn**: vòng tròn Calo + 4 thanh macro (**Protein, Carb, Fat, Chất xơ**) với **189 thực phẩm chuẩn HFI**.
+   - **Bảng tính PT HFI & Dinh dưỡng Lâm sàng ĐH Y khoa PNT**: `BMI/LBM/FM/FFMI`, BMR Katch-McArdle & Mifflin, 4 công thức TDEE, giới hạn thâm hụt `50 kcal × kg mỡ`, Diet Break 2 tuần, Mang thai / Cho con bú / Bệnh lý.
+   - **Thực đơn quy đổi 13 bước ĐH Y khoa PNT**: 258 thực phẩm thuộc 8 nhóm chuẩn.
+
+5. **Tiến bộ, Cài đặt & Trải nghiệm như app iOS gốc**
+   - Check-in cân nặng, `% Mỡ`, bước chân, 7 số đo vòng, bảng tổng quan tuần, 3 biểu đồ SVG thuần & Kỷ lục PR.
+   - **Khóa cố định chống phóng to thu nhỏ** (`viewport maximum-scale=1, user-scalable=no`, `touch-action: manipulation`, chặn pinch & double-tap zoom) giúp thao tác 1 tay chắc chắn trong phòng gym.
+   - Xuất/Nhập JSON, Xuất CSV tập luyện & cơ thể, 100% hoạt động Offline (Service Worker `so-gym-v2.2.0`).
 
 ## Địa chỉ trực tuyến & Cài lên iPhone
 
@@ -36,6 +36,6 @@
 ## Kiểm thử
 
 ```bash
-node --test tests/logic.test.mjs   # Kiểm thử toàn bộ công thức HFI & ĐH Y khoa PNT
-npm run test:e2e                   # Kiểm thử trình duyệt Chrome (iPhone 390×844 + offline reload)
+node --test tests/logic.test.mjs tests/ai.test.mjs   # Kiểm thử công thức HFI/PNT, Playbook 96 kịch bản & AI Service
+npm run test:e2e                                     # Kiểm thử trình duyệt Chrome (iPhone 390×844, Online/Offline)
 ```

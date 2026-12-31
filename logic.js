@@ -999,3 +999,345 @@ export function validateBackup(obj) {
   }
   return { ok: errors.length === 0, errors, counts };
 }
+
+/* ------------------------------------------------------------------ */
+/* Quy đổi thực phẩm Sống ↔ Chín 1 chạm                               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Tính macro cho `grams` của `food` ở trạng thái `state` ('raw' | 'cooked'),
+ * dựa trên trạng thái gốc `meta.baseState` và hệ số `meta.yield` (= trọng lượng chín / sống).
+ */
+export function calcRawCookedMacros(food, grams, state, meta) {
+  const g = Math.max(0, num(grams));
+  const y = meta && meta.yield > 0 ? meta.yield : 1;
+  const baseState = meta?.baseState || 'raw';
+  const st = state === 'cooked' ? 'cooked' : 'raw';
+
+  let baseGrams = g;
+  if (st !== baseState) {
+    baseGrams = baseState === 'raw' ? g / y : g * y;
+  }
+  const rawGrams = baseState === 'raw' ? baseGrams : baseGrams / y;
+  const cookedGrams = baseState === 'cooked' ? baseGrams : baseGrams * y;
+  const m = calcFoodMacros(food, baseGrams);
+  return {
+    grams: round(g, 1),
+    state: st,
+    baseGrams: round(baseGrams, 1),
+    rawGrams: round(rawGrams, 1),
+    cookedGrams: round(cookedGrams, 1),
+    ...m,
+    meta: { baseState, yield: y, convertible: Boolean(meta?.convertible), note: meta?.note || '' },
+  };
+}
+
+/**
+ * Quy đổi 1 chạm từ món nguồn (Sống/Chín) sang món đích (Sống/Chín) theo Đạm / Calo / Carb.
+ */
+export function convertFoodRawCooked({
+  sourceFood,
+  sourceGrams = 100,
+  sourceState = 'raw',
+  targetFood,
+  targetState = 'raw',
+  matchBy = 'protein', // 'protein' | 'kcal' | 'carb'
+  sourceMeta,
+  targetMeta,
+}) {
+  if (!sourceFood || !targetFood) return { ok: false, error: 'Chưa chọn đủ món nguồn và món đích.' };
+  const src = calcRawCookedMacros(sourceFood, sourceGrams, sourceState, sourceMeta);
+  const tgt100 = calcRawCookedMacros(targetFood, 100, targetState, targetMeta);
+
+  const key = matchBy === 'kcal' ? 'kcal' : matchBy === 'carb' ? 'c' : 'p';
+  const srcVal = src[key];
+  const tgtPer100 = tgt100[key];
+
+  if (!(srcVal > 0)) {
+    const label = key === 'p' ? 'Đạm' : key === 'c' ? 'Carb' : 'Calo';
+    return { ok: false, error: `"${sourceFood.name}" có 0 ${label} — hãy đổi tiêu chí quy đổi.` };
+  }
+  if (!(tgtPer100 > 0)) {
+    const label = key === 'p' ? 'Đạm' : key === 'c' ? 'Carb' : 'Calo';
+    return { ok: false, error: `"${targetFood.name}" gần như không có ${label} — hãy chọn món khác hoặc đổi tiêu chí.` };
+  }
+
+  const targetGrams = clamp((srcVal / tgtPer100) * 100, 1, 5000);
+  const tgt = calcRawCookedMacros(targetFood, targetGrams, targetState, targetMeta);
+
+  return {
+    ok: true,
+    matchBy,
+    source: src,
+    target: tgt,
+    deltaKcal: round(tgt.kcal - src.kcal, 0),
+    deltaP: round(tgt.p - src.p, 1),
+    deltaC: round(tgt.c - src.c, 1),
+    deltaF: round(tgt.f - src.f, 1),
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Gợi ý món & combo bù Macro còn thiếu cuối ngày                     */
+/* ------------------------------------------------------------------ */
+
+export function suggestMacroFillers(foods, remaining, { maxResults = 6 } = {}) {
+  const remKcal = Math.max(0, num(remaining?.kcal));
+  const remP = Math.max(0, num(remaining?.protein));
+  const remC = Math.max(0, num(remaining?.carb));
+  const remF = Math.max(0, num(remaining?.fat));
+
+  if (remKcal < 40 && remP < 6 && remC < 10 && remF < 4) return [];
+
+  const skipRe = /bcaa|omega|creatine|pre-workout|miến dong khô|gạo trắng|gạo nâu|gạo nếp|bánh tráng|spaghetti$|da gà|óc lợn|tai lợn|cổ gà|chân gà|ruốc/i;
+  const usable = (foods || []).filter((f) => f.unit !== 'serving' && f.kcal > 25 && f.kcal <= 700 && !skipRe.test(f.name));
+  const leanProts = usable
+    .filter((f) => f.cat === 'Giàu đạm' || f.cat === 'Bổ sung (Supp)')
+    .filter((f) => f.p >= 9 && (f.f <= f.p * 0.7 || remF >= 15))
+    .sort((a, b) => {
+      const favA = /ức gà|whey|hy lạp|trứng|cá hồi|cá rô phi|tôm sú|thăn bò|thăn lợn|đùi gà/i.test(a.name) ? 1 : 0;
+      const favB = /ức gà|whey|hy lạp|trứng|cá hồi|cá rô phi|tôm sú|thăn bò|thăn lợn|đùi gà/i.test(b.name) ? 1 : 0;
+      if (favA !== favB) return favB - favA;
+      return (b.p / Math.max(1, b.kcal)) - (a.p / Math.max(1, a.kcal));
+    })
+    .slice(0, 14);
+
+  const cleanCarbs = usable
+    .filter((f) => f.cat === 'Tinh bột' || f.cat === 'Trái cây')
+    .filter((f) => f.c >= 12 && f.f <= 8)
+    .sort((a, b) => {
+      const favA = /cơm trắng|cơm lứt|khoai lang|chuối|yến mạch|bánh mì nguyên cám|bún tươi|táo|khoai tây/i.test(a.name) ? 1 : 0;
+      const favB = /cơm trắng|cơm lứt|khoai lang|chuối|yến mạch|bánh mì nguyên cám|bún tươi|táo|khoai tây/i.test(b.name) ? 1 : 0;
+      if (favA !== favB) return favB - favA;
+      return b.c - a.c;
+    })
+    .slice(0, 12);
+
+  const goodFats = usable
+    .filter((f) => f.cat === 'Chất béo tốt' || f.name.toLowerCase().includes('bơ'))
+    .filter((f) => f.f >= 12)
+    .slice(0, 8);
+
+  const results = [];
+  const snapG = (g, f) => {
+    const step = f.kcal > 320 ? 5 : 10;
+    const minG = f.kcal > 320 ? 10 : 30;
+    const maxG = f.cat === 'Bổ sung (Supp)' ? 60 : f.cat === 'Chất béo tốt' ? 45 : 300;
+    return clamp(Math.round(g / step) * step, minG, maxG);
+  };
+
+  const scoreCombo = (tot) => {
+    const pErr = remP > 5 ? Math.abs(tot.p - remP) / Math.max(10, remP) : (tot.p > 25 ? 0.4 : 0);
+    const cErr = remC > 10 ? Math.abs(tot.c - remC) / Math.max(15, remC) : (tot.c > 25 ? 0.4 : 0);
+    const fErr = remF > 5 ? Math.abs(tot.f - remF) / Math.max(8, remF) : (tot.f > 10 ? 0.8 : 0);
+    const kErr = remKcal > 50 ? Math.abs(tot.kcal - remKcal) / Math.max(120, remKcal) : 0;
+    const overPen = remKcal > 50 && tot.kcal > remKcal * 1.15 ? 0.6 : 0;
+    return round(Math.max(1, 100 - (pErr * 38 + cErr * 24 + fErr * 18 + kErr * 20 + overPen * 30)), 0);
+  };
+
+  // 1. Gợi ý 1 món bù Đạm nhanh (khi thiếu chủ yếu Đạm)
+  if (remP >= 10) {
+    for (const pf of leanProts.slice(0, 4)) {
+      const g = snapG((remP / pf.p) * 100, pf);
+      const m = calcFoodMacros(pf, g);
+      if (remKcal > 80 && m.kcal > remKcal * 1.25) continue;
+      results.push({
+        id: `one_p_${pf.id}`,
+        title: `${g}g ${pf.name}`,
+        badge: 'Bù Đạm gọn',
+        items: [{ food: pf, grams: g, ...m }],
+        total: m,
+        matchScore: scoreCombo(m),
+      });
+    }
+  }
+
+  // 2. Gợi ý combo 2 món (1 Đạm + 1 Carb hoặc 1 Đạm + 1 Fat)
+  if (remP >= 12 && remC >= 18) {
+    for (const pf of leanProts.slice(0, 5)) {
+      const pg = snapG((remP / pf.p) * 100, pf);
+      const pm = calcFoodMacros(pf, pg);
+      const leftC = Math.max(0, remC - pm.c);
+      if (leftC < 10) continue;
+      for (const cf of cleanCarbs.slice(0, 4)) {
+        const cg = snapG((leftC / cf.c) * 100, cf);
+        const cm = calcFoodMacros(cf, cg);
+        const tot = sumMacros([pm, cm]);
+        if (remKcal > 100 && tot.kcal > remKcal * 1.2) continue;
+        results.push({
+          id: `combo_pc_${pf.id}_${cf.id}`,
+          title: `${pg}g ${pf.name} + ${cg}g ${cf.name}`,
+          badge: 'Combo Đạm + Carb',
+          items: [
+            { food: pf, grams: pg, ...pm },
+            { food: cf, grams: cg, ...cm },
+          ],
+          total: tot,
+          matchScore: scoreCombo(tot),
+        });
+      }
+    }
+  }
+
+  if (remP >= 12 && remF >= 10 && remC < 25) {
+    for (const pf of leanProts.slice(0, 3)) {
+      const pg = snapG((remP / pf.p) * 100, pf);
+      const pm = calcFoodMacros(pf, pg);
+      const leftF = Math.max(0, remF - pm.f);
+      if (leftF < 6) continue;
+      for (const ff of goodFats.slice(0, 3)) {
+        const fg = snapG((leftF / ff.f) * 100, ff);
+        const fm = calcFoodMacros(ff, fg);
+        const tot = sumMacros([pm, fm]);
+        results.push({
+          id: `combo_pf_${pf.id}_${ff.id}`,
+          title: `${pg}g ${pf.name} + ${fg}g ${ff.name}`,
+          badge: 'Combo Đạm + Fat tốt',
+          items: [
+            { food: pf, grams: pg, ...pm },
+            { food: ff, grams: fg, ...fm },
+          ],
+          total: tot,
+          matchScore: scoreCombo(tot),
+        });
+      }
+    }
+  }
+
+  // 3. Nếu chỉ thiếu Carb hoặc Fat (Đạm đã đủ)
+  if (remP < 12 && remC >= 15) {
+    for (const cf of cleanCarbs.slice(0, 4)) {
+      const g = snapG((remC / cf.c) * 100, cf);
+      const m = calcFoodMacros(cf, g);
+      results.push({
+        id: `one_c_${cf.id}`,
+        title: `${g}g ${cf.name}`,
+        badge: 'Bù Carb sạch',
+        items: [{ food: cf, grams: g, ...m }],
+        total: m,
+        matchScore: scoreCombo(m),
+      });
+    }
+  }
+  if (remP < 12 && remC < 15 && remF >= 6) {
+    for (const ff of goodFats.slice(0, 3)) {
+      const g = snapG((remF / ff.f) * 100, ff);
+      const m = calcFoodMacros(ff, g);
+      results.push({
+        id: `one_f_${ff.id}`,
+        title: `${g}g ${ff.name}`,
+        badge: 'Bù Fat tốt',
+        items: [{ food: ff, grams: g, ...m }],
+        total: m,
+        matchScore: scoreCombo(m),
+      });
+    }
+  }
+
+  // Sắp xếp theo độ khớp, đảm bảo đa dạng món đầu tiên
+  results.sort((a, b) => b.matchScore - a.matchScore);
+  const picked = [];
+  const usedFirst = new Map();
+  for (const r of results) {
+    const firstId = r.items[0].food.id;
+    const cnt = usedFirst.get(firstId) || 0;
+    if (cnt >= 2) continue;
+    picked.push(r);
+    usedFirst.set(firstId, cnt + 1);
+    if (picked.length >= maxResults) break;
+  }
+  return picked;
+}
+
+/* ------------------------------------------------------------------ */
+/* Đường trung bình cân nặng 7 ngày (Moving Average)                  */
+/* ------------------------------------------------------------------ */
+
+export function movingAveragePoints(points, windowDays = 7) {
+  if (!points || !points.length) return { points: [], latest: null, prev7: null, delta7: null };
+  const msWin = Math.max(1, windowDays - 1) * 86400000;
+  const out = points.map((p, i) => {
+    const xEnd = typeof p.x === 'number' ? p.x : i * 86400000;
+    const xStart = xEnd - msWin;
+    let sum = 0;
+    let cnt = 0;
+    for (let j = 0; j <= i; j++) {
+      const xj = typeof points[j].x === 'number' ? points[j].x : j * 86400000;
+      if (xj >= xStart && xj <= xEnd) {
+        sum += points[j].y;
+        cnt++;
+      }
+    }
+    return { x: p.x, y: round(sum / Math.max(1, cnt), 2), label: p.label };
+  });
+
+  const latest = out[out.length - 1]?.y ?? null;
+  const lastX = out[out.length - 1]?.x;
+  let prev7 = null;
+  if (typeof lastX === 'number') {
+    const targetX = lastX - 7 * 86400000;
+    for (let i = out.length - 1; i >= 0; i--) {
+      if (out[i].x <= targetX) { prev7 = out[i].y; break; }
+    }
+  }
+  const delta7 = latest !== null && prev7 !== null ? round(latest - prev7, 2) : null;
+  return { points: out, latest, prev7, delta7 };
+}
+
+/* ------------------------------------------------------------------ */
+/* Bản đồ Volume theo nhóm cơ trong tuần (Weekly Muscle Heatmap)      */
+/* ------------------------------------------------------------------ */
+
+export const MUSCLE_VOLUME_TARGETS = [
+  { muscle: 'Ngực', min: 10, max: 20 },
+  { muscle: 'Lưng', min: 10, max: 20 },
+  { muscle: 'Chân & Mông', min: 10, max: 20 },
+  { muscle: 'Vai', min: 8, max: 18 },
+  { muscle: 'Tay trước', min: 6, max: 16 },
+  { muscle: 'Tay sau', min: 6, max: 16 },
+  { muscle: 'Bụng (Core)', min: 6, max: 16 },
+];
+
+export function weeklyMuscleVolume(sessions, exercises, { mode = 'week', today = toISODate() } = {}) {
+  const start = mode === '7d' ? addDays(today, -6) : startOfWeek(today);
+  const exMap = new Map((exercises || []).map((e) => [e.id, e]));
+  const counts = new Map(MUSCLE_VOLUME_TARGETS.map((m) => [m.muscle, { sets: 0, volume: 0, exercises: new Set() }]));
+
+  for (const s of sessions || []) {
+    if (!s.date || s.date < start || s.date > today) continue;
+    for (const en of s.entries || []) {
+      const done = (en.sets || []).filter((st) => st.done && num(st.reps) > 0);
+      if (!done.length) continue;
+      const ex = exMap.get(en.exerciseId);
+      const muscle = ex?.muscle || null;
+      if (!muscle || !counts.has(muscle)) continue;
+      const bucket = counts.get(muscle);
+      bucket.sets += done.length;
+      bucket.volume += done.reduce((acc, st) => acc + setVolume(st), 0);
+      bucket.exercises.add(en.name || ex?.name || '');
+    }
+  }
+
+  return MUSCLE_VOLUME_TARGETS.map((t) => {
+    const b = counts.get(t.muscle);
+    const sets = b.sets;
+    let status = 'low';
+    let statusLabel = 'Thiếu';
+    if (sets === 0) { status = 'zero'; statusLabel = 'Chưa tập'; }
+    else if (sets < Math.max(4, t.min - 2)) { status = 'low'; statusLabel = 'Thấp'; }
+    else if (sets < t.min) { status = 'maint'; statusLabel = 'Duy trì'; }
+    else if (sets <= t.max) { status = 'optimal'; statusLabel = 'Tối ưu'; }
+    else { status = 'high'; statusLabel = 'Cao'; }
+    return {
+      muscle: t.muscle,
+      sets,
+      volume: round(b.volume, 0),
+      min: t.min,
+      max: t.max,
+      pct: Math.min(100, Math.round((sets / t.max) * 100)),
+      status,
+      statusLabel,
+      exerciseCount: b.exercises.size,
+    };
+  });
+}

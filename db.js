@@ -1,5 +1,6 @@
 // db.js — Wrapper IndexedDB không thư viện + cài đặt người dùng HFI trong localStorage.
 import { calcHFIPlan } from './logic.js';
+import { DEFAULT_MEAL_PRESETS } from './data_extended.js';
 
 const DB_NAME = 'so-gym';
 const DB_VERSION = 1;
@@ -183,7 +184,8 @@ export function defaultSettings() {
     vibrate: true,
     increment: 2.5,
     unit: 'kg',
-    hfiSeeded: 2,
+    mealPresets: DEFAULT_MEAL_PRESETS.map((p) => ({ ...p, items: p.items.map((it) => ({ ...it })) })),
+    hfiSeeded: 3,
     lastBackupAt: null,
   };
 }

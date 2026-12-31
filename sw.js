@@ -1,6 +1,6 @@
 // sw.js — Service Worker: cache toàn bộ tài nguyên tĩnh, chiến lược Cache-First.
 // Khi sửa bất kỳ file nào, hãy tăng VERSION để người dùng nhận bản mới.
-const VERSION = 'v2.3.0';
+const VERSION = 'v2.4.0';
 const CACHE = `so-gym-${VERSION}`;
 
 // Đường dẫn tương đối → chạy đúng cả ở gốc domain lẫn thư mục con GitHub Pages (/ten-repo/).
@@ -13,7 +13,9 @@ const ASSETS = [
   './logic.js',
   './seed.js',
   './data_hfi.js',
+  './data_extended.js',
   './tools_ui.js',
+  './nutrition_tools.js',
   './charts.js',
   './offlineCoachPlaybook.js',
   './aiClient.js',

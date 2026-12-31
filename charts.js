@@ -31,6 +31,8 @@ export function lineChart(points, opts = {}) {
     width = 340,
     height = 166,
     color = 'var(--accent-bright)',
+    trendPoints = null,
+    trendColor = '#f4f4f6',
     unit = '',
     digits = 1,
     emptyText = 'Chưa có dữ liệu',
@@ -41,7 +43,7 @@ export function lineChart(points, opts = {}) {
   const pad = { t: 24, r: 14, b: 24, l: 40 };
   const iw = width - pad.l - pad.r;
   const ih = height - pad.t - pad.b;
-  const ys = points.map((p) => p.y);
+  const ys = points.map((p) => p.y).concat(trendPoints ? trendPoints.map((p) => p.y) : []);
   let min = Math.min(...ys);
   let max = Math.max(...ys);
   if (min === max) { min -= 1; max += 1; }
@@ -53,12 +55,17 @@ export function lineChart(points, opts = {}) {
   const xs = hasX ? points.map((p) => p.x) : points.map((_, i) => i);
   const xMin = Math.min(...xs);
   const xMax = Math.max(...xs);
-  const X = (i) => pad.l + (xMax === xMin ? iw / 2 : ((xs[i] - xMin) / (xMax - xMin)) * iw);
+  const Xval = (xv) => pad.l + (xMax === xMin ? iw / 2 : ((xv - xMin) / (xMax - xMin)) * iw);
+  const X = (i) => Xval(xs[i]);
   const Y = (v) => pad.t + ih - ((v - min) / (max - min)) * ih;
 
   const id = `lg${++gid}`;
   const line = points.map((p, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(p.y).toFixed(1)}`).join(' ');
   const area = `${line} L${X(points.length - 1).toFixed(1)} ${pad.t + ih} L${X(0).toFixed(1)} ${pad.t + ih} Z`;
+  const hasTrend = Array.isArray(trendPoints) && trendPoints.length >= 2;
+  const trendPath = hasTrend
+    ? trendPoints.map((p, i) => `${i ? 'L' : 'M'}${Xval(typeof p.x === 'number' ? p.x : i).toFixed(1)} ${Y(p.y).toFixed(1)}`).join(' ')
+    : '';
 
   const grid = niceTicks(min, max, 3)
     .map((v) => {
@@ -77,7 +84,7 @@ export function lineChart(points, opts = {}) {
     .join('');
 
   const dots = points.length <= 28
-    ? points.map((p, i) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(p.y).toFixed(1)}" r="2" class="ch-dot" style="fill:${color}"/>`).join('')
+    ? points.map((p, i) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(p.y).toFixed(1)}" r="${hasTrend ? 1.8 : 2}" class="ch-dot" style="fill:${color};opacity:${hasTrend ? 0.65 : 1}"/>`).join('')
     : '';
 
   const li = points.length - 1;
@@ -90,12 +97,13 @@ export function lineChart(points, opts = {}) {
 
   return `<svg class="chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(ariaLabel)}" preserveAspectRatio="xMidYMid meet">
     <defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="${color}" stop-opacity="0.22"/>
+      <stop offset="0%" stop-color="${color}" stop-opacity="${hasTrend ? '0.14' : '0.22'}"/>
       <stop offset="100%" stop-color="${color}" stop-opacity="0"/>
     </linearGradient></defs>
     ${grid}
     <path d="${area}" fill="url(#${id})"/>
-    <path d="${line}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="${line}" fill="none" stroke="${color}" stroke-width="${hasTrend ? '1.6' : '2'}" stroke-opacity="${hasTrend ? '0.58' : '1'}" stroke-linejoin="round" stroke-linecap="round"/>
+    ${hasTrend ? `<path d="${trendPath}" fill="none" stroke="${trendColor}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>` : ''}
     ${dots}
     <circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="4.5" class="ch-last" style="stroke:${color}"/>
     <g class="ch-tag"><rect x="${tagX.toFixed(1)}" y="${tagY.toFixed(1)}" width="${tagW.toFixed(1)}" height="19" rx="6"/>

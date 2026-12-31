@@ -2,30 +2,27 @@
 
 Ứng dụng web dạng **Progressive Web App (PWA)** xây dựng trên toàn bộ hệ thống kiến thức & công thức từ bộ công cụ PT **HFI – Đại học Y khoa Phạm Ngọc Thạch** (`Gym tool HFI - Y PNT`), viết thuần bằng **HTML5, CSS3 và Vanilla JavaScript (ES Modules)** — không cần build step, không gọi CDN ngoài, tối ưu cài lên Màn hình chính iPhone (iOS Safari).
 
-## Tính năng nổi bật (v2.3.0 · Obsidian Pro + AI OpenAI-compatible)
+## Tính năng nổi bật (v2.4.0 · Obsidian Pro + Kho mở rộng & Tiện ích 1 chạm)
 
-1. **AI Coach Lai Online / Offline & Offline Advice Playbook (96 kịch bản)**
-   - **Cài đặt API chuẩn OpenAI-compatible** ngay trong tab Cài đặt với 3 ô lưu cục bộ (`localStorage`): **Base URL (Endpoint)**, **API Key** (nút **Ẩn/Hiện**, **Xóa key**), **Model Name** cùng nút **Kiểm tra kết nối** (không hardcode, không xuất kèm file JSON sao lưu).
-   - [aiClient.js](aiClient.js) gọi `{baseUrl}/chat/completions` (tự xử lý dấu `/` cuối), gửi header `Authorization: Bearer {apiKey}`, hỗ trợ cả **text** (AI Coach) lẫn **ảnh base64 dạng `image_url`** (Chụp ảnh đoán Macro).
-   - Tự động báo rõ mã lỗi HTTP (`401`, `404`, `429`, `CORS`, mất mạng) và rơi ngay về kho **Offline Advice Playbook** ([offlineCoachPlaybook.js](offlineCoachPlaybook.js) — **96 kịch bản** chia 9 nhóm tag) kèm nút **Copy Prompt** 1 chạm.
+1. **Tiện ích Dinh dưỡng 1 chạm & Thư viện 324 món Việt/Gym**
+   - **Thư viện Bữa ăn ruột (Meal Presets)**: 6 combo gym mẫu sẵn có + lưu bất kỳ bữa ăn nào trong ngày thành bữa ruột + tạo/xoá combo tùy ý + thêm cả bữa trong 1 chạm.
+   - **Quy đổi thực phẩm Sống ↔ Chín 1 chạm**: đổi trực tiếp từ món nguồn (chọn **Sống** hoặc **Chín**, vd *100g thịt lợn thăn chín*) sang món đích (chọn **Sống** hoặc **Chín**, vd *ức gà / đùi gà / bò / cá / cơm / khoai*) theo **Đạm**, **Calo** hoặc **Carb**, kèm tùy chọn **Cân sống / Cân chín** ngay cả khi ghi món hằng ngày.
+   - **Gợi ý món bù Macro còn thiếu** & **Chép bữa ăn hôm qua** 1 chạm.
+   - **Kho 324 thực phẩm** (189 món chuẩn HFI + 135 món Việt/Gym mở rộng kèm hệ số sống–chín), vòng tròn Calo + 4 macro, bảng tính PT HFI / Lâm sàng & Quy đổi 13 bước ĐH Y khoa PNT.
 
-2. **Chụp ảnh đoán Macro (Camera sau iPhone + Fallback Offline)**
-   - Nút **Chụp / Chọn ảnh món ăn** ngay trong tab Dinh dưỡng (`accept="image/*" capture="environment"`), tự động nén ảnh phía client (`maxWidth: 1024px`, JPEG `0.75`).
-   - Gửi ảnh dạng `image_url` base64 qua `{baseUrl}/chat/completions`, ép trả JSON chuẩn (`ten_mon`, `khoi_luong_g`, `kcal`, `protein_g`, `carb_g`, `fat_g`, `do_tin_cay`, `ghi_chu_sai_so`), mở form chỉnh sửa nhanh có quy đổi theo gram, tỷ lệ phần (`½`, `¾`, `100%`, `1,5×`) và ghi chú tiếng Việt (*ít dầu, nửa chén, bỏ da, ít cơm…*) trước khi lưu vào nhật ký.
-   - Khi offline/chưa có key/lỗi API: báo rõ mã lỗi HTTP, giữ ảnh đối chiếu và mở sẵn form nhập tay hoặc nút chọn nhanh từ 189 món HFI.
+2. **Tập luyện & Kho 283 bài tập (đầy đủ trọn bộ Máy Smith)**
+   - **283 bài tập** chia 9 nhóm (167 bài HFI + 116 bài mở rộng gồm **20+ bài Máy Smith**, Hammer Strength, Cable, Unilateral, Core, Mobility & Cardio).
+   - **2 bộ lịch mẫu** (PPL 6 buổi & PT Nguyễn Công 4 buổi), log sets/reps/RPE/RIR/Tempo/Đánh giá tạ, Progressive Overload, Máy tính RPE/%1RM và Đồng hồ nghỉ Web Audio API.
 
-3. **Tập luyện (Workout · PT Nguyễn Công & HFI)**
-   - **Kho 167 bài tập chuẩn HFI** chia đủ **9 nhóm**, **2 bộ lịch mẫu** (PPL 6 buổi & PT Nguyễn Công 4 buổi), log sets/reps/RPE/RIR/Tempo/Đánh giá tạ (`Nhẹ`/`Vừa`/`Nặng`), Progressive Overload, Máy tính RPE/%1RM và Đồng hồ nghỉ Web Audio API.
-
-4. **Dinh dưỡng (Nutrition · 3 chế độ)**
-   - **Nhật ký bữa ăn**: vòng tròn Calo + 4 thanh macro (**Protein, Carb, Fat, Chất xơ**) với **189 thực phẩm chuẩn HFI**.
-   - **Bảng tính PT HFI & Dinh dưỡng Lâm sàng ĐH Y khoa PNT**: `BMI/LBM/FM/FFMI`, BMR Katch-McArdle & Mifflin, 4 công thức TDEE, giới hạn thâm hụt `50 kcal × kg mỡ`, Diet Break 2 tuần, Mang thai / Cho con bú / Bệnh lý.
-   - **Thực đơn quy đổi 13 bước ĐH Y khoa PNT**: 258 thực phẩm thuộc 8 nhóm chuẩn.
-
-5. **Tiến bộ, Cài đặt & Trải nghiệm như app iOS gốc**
+3. **Tiến bộ chuẩn MacroFactor / PT**
+   - **Đường trung bình cân nặng 7 ngày (Moving Average)** vẽ mượt trực tiếp trên biểu đồ check-in để tách xu hướng giảm mỡ thật khỏi dao động nước.
+   - **Bản đồ Volume theo nhóm cơ trong tuần** (7 nhóm cơ, so sánh với vùng tối ưu PT `10–20 set/tuần`, chuyển nhanh `Tuần này` / `7 ngày qua`).
    - Check-in cân nặng, `% Mỡ`, bước chân, 7 số đo vòng, bảng tổng quan tuần, 3 biểu đồ SVG thuần & Kỷ lục PR.
-   - **Khóa cố định chống phóng to thu nhỏ** (`viewport maximum-scale=1, user-scalable=no`, `touch-action: manipulation`, chặn pinch & double-tap zoom) giúp thao tác 1 tay chắc chắn trong phòng gym.
-   - Xuất/Nhập JSON, Xuất CSV tập luyện & cơ thể, 100% hoạt động Offline (Service Worker `so-gym-v2.2.0`).
+
+4. **AI Coach Lai Online/Offline (OpenAI-compatible) & Chụp ảnh đoán Macro**
+   - Cài đặt 3 ô lưu cục bộ (`localStorage`): **Base URL**, **API Key** (Ẩn/Hiện & Xóa), **Model Name** + nút **Kiểm tra**.
+   - [aiClient.js](aiClient.js) gọi `{baseUrl}/chat/completions` (`Authorization: Bearer ...`), hỗ trợ cả text (AI Coach) lẫn ảnh nén base64 `image_url` (Chụp ảnh đoán Macro), báo rõ mã lỗi HTTP (`401/404/429/CORS`) và tự động rơi về [offlineCoachPlaybook.js](offlineCoachPlaybook.js) (**96 kịch bản**) / form nhập tay.
+   - Khóa chống phóng to thu nhỏ trên iOS, Xuất/Nhập JSON/CSV, 100% hoạt động Offline (Service Worker `so-gym-v2.4.0`).
 
 ## Địa chỉ trực tuyến & Cài lên iPhone
 
@@ -35,6 +32,6 @@
 ## Kiểm thử
 
 ```bash
-node --test tests/logic.test.mjs tests/ai.test.mjs   # Kiểm thử công thức HFI/PNT, Playbook 96 kịch bản & AI Service
-npm run test:e2e                                     # Kiểm thử trình duyệt Chrome (iPhone 390×844, Online/Offline)
+node --test tests/logic.test.mjs tests/ai.test.mjs tests/features_v24.test.mjs
+npm run test:e2e
 ```

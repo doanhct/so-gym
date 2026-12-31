@@ -85,8 +85,8 @@ async function run() {
       const keys = (await cache.keys()).map((r) => new URL(r.url).pathname);
       return { active: !!reg.active, cacheNames, cachedCount: keys.length };
     });
-    assert.ok(swInfo.active && swInfo.cachedCount >= 20, `SW phải cache >=20 file, thực tế ${swInfo.cachedCount}`);
-    console.log(`✓ Service Worker v2.2 active, đã cache ${swInfo.cachedCount} tài nguyên (${swInfo.cacheNames.join(', ')})`);
+    assert.ok(swInfo.active && swInfo.cachedCount >= 22, `SW phải cache >=22 file, thực tế ${swInfo.cachedCount}`);
+    console.log(`✓ Service Worker v2.4 active, đã cache ${swInfo.cachedCount} tài nguyên (${swInfo.cacheNames.join(', ')})`);
 
     // Kiểm tra khóa chống phóng to thu nhỏ trên mobile/iOS
     const zoomGuard = await page.evaluate(() => ({
@@ -153,7 +153,7 @@ async function run() {
     await new Promise((r) => setTimeout(r, 320));
     console.log(`✓ AI Coach Offline & Playbook (${pbCount} kịch bản) OK`);
 
-    // 3. Dinh dưỡng: Nhật ký (thêm Phở bò tái 1 phần) + Tính HFI & Lâm sàng + Quy đổi PNT
+    // 3. Dinh dưỡng: Nhật ký (thêm Phở bò tái 1 phần) + Bữa ruột + Đổi Sống-Chín + Bù Macro + Tính HFI & Quy đổi PNT
     await page.click('#nav-nutrition');
     await page.waitForSelector('#kcal-eaten');
     const kcalBefore = await page.evaluate(() => Number(document.querySelector('#kcal-eaten').textContent.replace(/\./g, '')));
@@ -171,6 +171,35 @@ async function run() {
     await new Promise((r) => setTimeout(r, 340));
     await page.screenshot({ path: path.join(OUT, 'v2-02a-nutrition-ring.png') });
     await checkNoOverflow(page, 'nutrition-log');
+
+    // 3a. Quy đổi Sống–Chín 1 chạm (100g Thăn lợn chín → Ức gà sống/chín)
+    await page.click('#btn-raw-cooked');
+    await page.waitForSelector('#rc-target-grams');
+    await new Promise((r) => setTimeout(r, 280));
+    const rcGrams = await page.evaluate(() => document.querySelector('#rc-target-grams')?.textContent || '');
+    assert.ok(rcGrams.includes('123') || rcGrams.includes('124'), `100g thăn lợn chín → ức gà sống phải ~123g, thực tế ${rcGrams}`);
+    await page.screenshot({ path: path.join(OUT, 'v2-08-raw-cooked.png') });
+    await checkNoOverflow(page, 'raw-cooked-swap');
+    await page.click('#sheet-close');
+    await new Promise((r) => setTimeout(r, 320));
+
+    // 3a2. Thư viện Bữa ăn ruột + Gợi ý bù Macro còn thiếu
+    await page.click('#btn-meal-presets');
+    await page.waitForSelector('.preset-card');
+    await new Promise((r) => setTimeout(r, 280));
+    await page.screenshot({ path: path.join(OUT, 'v2-09-meal-presets.png') });
+    await checkNoOverflow(page, 'meal-presets');
+    await page.click('#sheet-close');
+    await new Promise((r) => setTimeout(r, 320));
+
+    await page.click('#btn-macro-filler');
+    await page.waitForSelector('#macro-filler-list .preset-card');
+    await new Promise((r) => setTimeout(r, 280));
+    await page.screenshot({ path: path.join(OUT, 'v2-10-macro-filler.png') });
+    await checkNoOverflow(page, 'macro-filler');
+    await page.click('#sheet-close');
+    await new Promise((r) => setTimeout(r, 320));
+    console.log('✓ Dinh dưỡng v2.4: Quy đổi Sống–Chín 1 chạm, Thư viện Bữa ăn ruột & Gợi ý bù Macro OK');
 
     // 3b. Chụp ảnh đoán Macro: Offline Fallback (chưa có key) + nén ảnh 1400×900 -> 1024px JPEG
     const sampleImgPath = path.join(OUT, 'sample-meal.png');
@@ -226,7 +255,7 @@ async function run() {
     await checkNoOverflow(page, 'nutrition-exchange');
     console.log(`✓ Dinh dưỡng v2: Nhật ký (+1 bát Phở bò tái = +408 kcal), Tính HFI/Lâm sàng PNT, Quy đổi PNT OK`);
 
-    // 4. Tiến bộ: Check-in Client (kg + % mỡ + bước chân) + Tổng quan tuần + 3 SVG charts
+    // 4. Tiến bộ: Check-in Client + Đường TB 7 ngày + Bản đồ Volume nhóm cơ + Tổng quan tuần + 3 SVG charts
     await page.click('#nav-progress');
     await page.waitForSelector('#w-kg');
     await page.evaluate(() => {
@@ -239,12 +268,19 @@ async function run() {
     const pStats = await page.evaluate(() => ({
       svgs: document.querySelectorAll('#progress-view svg.chart').length,
       wkRows: document.querySelectorAll('.wk-table tbody tr').length,
+      hasMa7: !!document.querySelector('#ma7-legend'),
+      mvRows: document.querySelectorAll('#muscle-vol-card .mv-row').length,
     }));
     assert.equal(pStats.svgs, 3);
     assert.equal(pStats.wkRows, 6);
+    assert.equal(pStats.hasMa7, true, 'Phải hiển thị đường trung bình 7 ngày');
+    assert.equal(pStats.mvRows, 7, 'Bản đồ Volume phải có 7 nhóm cơ');
     await page.screenshot({ path: path.join(OUT, 'v2-04-progress.png') });
+    await page.evaluate(() => document.querySelector('#muscle-vol-card')?.scrollIntoView({ block: 'center' }));
+    await new Promise((r) => setTimeout(r, 150));
+    await page.screenshot({ path: path.join(OUT, 'v2-11-muscle-vol.png') });
     await checkNoOverflow(page, 'progress');
-    console.log(`✓ Tiến bộ v2: Check-in Client (73,8 kg · 18,8% mỡ · 8.500 bước), bảng tuần & 3 biểu đồ SVG OK`);
+    console.log(`✓ Tiến bộ v2.4: Đường TB 7 ngày, Bản đồ Volume 7 nhóm cơ, Check-in & 3 biểu đồ SVG OK`);
 
     // 5. Cài đặt: 3 ô OpenAI-compatible (Base URL có "/" cuối, API Key Ẩn/Hiện, Model Name, không rò rỉ JSON) + Backup round-trip
     await page.click('#nav-settings');
@@ -286,9 +322,9 @@ async function run() {
     });
     assert.equal(rt.ses, rt.origSes);
     assert.equal(rt.leakedKey, false, 'API key tuyệt đối không được xuất vào file JSON sao lưu');
-    assert.ok(rt.ex >= 167 && rt.foods >= 189);
+    assert.ok(rt.ex >= 270 && rt.foods >= 310, `Thư viện mở rộng phải >= 270 bài & >= 310 món, thực tế ${rt.ex} / ${rt.foods}`);
     await checkNoOverflow(page, 'settings');
-    console.log(`✓ Cài đặt & Backup v2.3: 3 ô OpenAI-compatible (Base URL/Key/Model, không rò rỉ JSON), ${rt.ex} bài tập, ${rt.foods} món ăn OK`);
+    console.log(`✓ Cài đặt & Backup v2.4: ${rt.ex} bài tập (gồm Smith), ${rt.foods} món ăn, 3 ô OpenAI API OK`);
 
     // 5b. Kiểm thử chế độ ONLINE chuẩn OpenAI-compatible (/chat/completions, Bearer auth, text & image_url base64, lỗi 401/404/429)
     let interceptActive = true;

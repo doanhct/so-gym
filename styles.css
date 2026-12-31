@@ -1728,6 +1728,231 @@ body.rest-visible .rest-dock { display: block; opacity: 1; transform: translateX
   font-size: 16px;
 }
 
+/* ==========================================================================
+   V2.4: BỮA ĂN RUỘT, QUY ĐỔI SỐNG–CHÍN, BÙ MACRO, TB 7 NGÀY & VOLUME NHÓM CƠ
+   ========================================================================== */
+
+.nut-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.nut-quick-grid .btn {
+  min-width: 0;
+  white-space: nowrap;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+.meal-foot-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+}
+.meal-foot-row .meal-add { margin-top: 0; flex: 1; }
+.meal-save-preset {
+  flex: none;
+  white-space: nowrap;
+  padding: 0 12px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.preset-card {
+  padding: 13px 14px;
+  border-radius: var(--r);
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+.preset-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.preset-name { font-size: 14.5px; font-weight: 650; color: var(--text); line-height: 1.35; }
+.preset-items {
+  margin: 5px 0 10px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  line-height: 1.45;
+}
+.preset-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.preset-macro { font-size: 12.5px; color: var(--text-2); }
+.preset-macro b { color: var(--text); }
+.preset-draft-box {
+  padding: 12px;
+  border-radius: var(--r);
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+.preset-g-inp {
+  width: 68px;
+  min-height: 36px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  text-align: center;
+  font-size: 16px;
+}
+
+.rc-box {
+  padding: 13px;
+  border-radius: var(--r);
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+.rc-box-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.rc-step { font-size: 12px; font-weight: 650; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.04em; }
+.seg.sm button { min-height: 32px; font-size: 12.5px; padding: 0 12px; }
+.rc-food-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  padding: 10px 12px;
+  min-height: 48px;
+  border-radius: var(--r);
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+}
+.rc-food-btn strong { display: block; font-size: 14.5px; color: var(--text); }
+.rc-food-btn small { display: block; font-size: 12px; color: var(--text-2); margin-top: 2px; }
+.rc-food-btn > span { font-size: 12.5px; color: var(--accent-bright); font-weight: 600; white-space: nowrap; }
+.rc-grams-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.rc-mid-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rc-result-card {
+  padding: 14px;
+  border-radius: var(--r);
+  border: 1px solid rgba(59, 130, 246, 0.34);
+  background: linear-gradient(180deg, rgba(59, 130, 246, 0.11) 0%, rgba(18, 19, 22, 0.96) 100%);
+}
+.rc-result-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 6px 0 10px;
+}
+.rc-big { font-size: 32px; font-weight: 750; letter-spacing: -0.02em; color: var(--text); line-height: 1.05; display: block; }
+.rc-big small { font-size: 16px; font-weight: 600; color: var(--text-2); margin-left: 2px; }
+.rc-sub { display: block; font-size: 13px; color: var(--text-2); margin-top: 3px; }
+.rc-alt-box {
+  padding: 8px 11px;
+  border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line);
+  text-align: right;
+  flex: none;
+}
+.rc-alt-box span { display: block; font-size: 11px; color: var(--text-3); }
+.rc-alt-box strong { display: block; font-size: 14px; color: var(--ok); margin-top: 2px; }
+.rc-macro-cmp {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: rgba(0, 0, 0, 0.28);
+}
+.rc-macro-cmp b { color: var(--text); }
+
+/* 7-day Moving Average legend */
+.ma-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 10px 0 2px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.ma-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.ma-legend b { color: var(--text); }
+.ma-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.ma-line { width: 16px; height: 2.5px; border-radius: 2px; background: #f4f4f6; display: inline-block; }
+
+/* Bản đồ Volume nhóm cơ theo tuần */
+.mv-list { display: grid; gap: 11px; }
+.mv-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+  margin-bottom: 5px;
+}
+.mv-top strong { color: var(--text); font-weight: 600; }
+.mv-meta { font-size: 12.5px; color: var(--text-2); display: inline-flex; align-items: center; gap: 6px; }
+.mv-meta b { color: var(--text); }
+.mv-badge {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 650;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+.mv-badge.st-optimal { background: var(--ok-soft); color: #6ee7b7; }
+.mv-badge.st-maint { background: var(--accent-soft); color: var(--accent-bright); }
+.mv-badge.st-low { background: var(--warn-soft); color: #fcd34d; }
+.mv-badge.st-high { background: var(--danger-soft); color: #fca5a5; }
+.mv-bar {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.mv-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--text-3);
+  transition: width 0.35s var(--ease);
+}
+.mv-bar > i.st-optimal { background: var(--ok); }
+.mv-bar > i.st-maint { background: var(--accent); }
+.mv-bar > i.st-low { background: var(--warn); }
+.mv-bar > i.st-high { background: var(--danger); }
+.mv-opt-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: rgba(255, 255, 255, 0.32);
+}
+
 @media (max-width: 360px) {
   main { padding-left: calc(12px + var(--sal)); padding-right: calc(12px + var(--sar)); }
   .page-title { font-size: 24px; }

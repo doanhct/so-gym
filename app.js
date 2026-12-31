@@ -14,8 +14,14 @@ import {
   openAiCoachSheet,
   openFoodPhotoSheet,
 } from './ai_ui.js';
+import { getRawCookedMeta, DEFAULT_MEAL_PRESETS } from './data_extended.js';
+import {
+  openMealPresetsSheet,
+  openRawCookedSwapSheet,
+  openMacroFillerSheet,
+} from './nutrition_tools.js';
 
-const APP_VERSION = '2.3.0';
+const APP_VERSION = '2.4.0';
 
 /* ========================================================================
    Tiện ích
@@ -93,7 +99,7 @@ const state = {
     lactation: { preWeight: 52, status: 'good', fatPct: 30 },
     disease: { sex: 'male', ageGroup: '20-29', weight: 60, stressPct: 20, feverDeg: 0, dyspnea: false, carbPct: 60, protPct: 16, fatPct: 24 },
   },
-  p: { range: 30, bodyMetric: 'kg', ex: null, metric: 'top' },
+  p: { range: 30, bodyMetric: 'kg', ex: null, metric: 'top', volMode: 'week' },
   swReg: null,
   updateRequested: false,
 };
@@ -1332,6 +1338,12 @@ async function renderNutrition() {
         </div>
         <div class="photo-cta-bar">
           <button type="button" class="btn block" data-action="open-photo-macro" id="btn-photo-macro">${icon('camera', 'sm')} Chụp / Chọn ảnh món ăn</button>
+          <div class="nut-quick-grid">
+            <button type="button" class="btn sm ghost" data-action="open-meal-presets" id="btn-meal-presets">${icon('list', 'sm')} Bữa ăn ruột</button>
+            <button type="button" class="btn sm ghost" data-action="open-raw-cooked" id="btn-raw-cooked">${icon('swap', 'sm')} Đổi Sống–Chín</button>
+            <button type="button" class="btn sm ghost" data-action="open-macro-filler" id="btn-macro-filler">${icon('target', 'sm')} Bù Macro thiếu</button>
+            <button type="button" class="btn sm ghost" data-action="copy-yesterday" id="btn-copy-yesterday">${icon('copy', 'sm')} Chép hôm qua</button>
+          </div>
         </div>
       </section>
       ${MEALS.map((m) => mealCardHtml(m, logs.filter((l) => l.meal === m.id))).join('')}`;
@@ -1357,7 +1369,10 @@ function mealCardHtml(meal, items) {
           <div class="nm"><strong>${esc(it.name)}</strong><small>${fmt(it.grams, it.unit === 'serving' ? 1 : 0)} ${it.unit === 'serving' ? 'phần' : 'g'} · P ${fmt(it.p)} · C ${fmt(it.c)} · F ${fmt(it.f)}${it.fiber ? ` · Xơ ${fmt(it.fiber)}` : ''}</small></div>
           <span class="kc">${fmt(it.kcal, 0)}<small> kcal</small></span></button></li>`).join('')}</ul>`
       : `<div class="meal-empty">Chưa có món nào.</div>`}
-    <button type="button" class="btn ghost block meal-add" data-action="add-food" data-meal="${meal.id}" id="add-food-${meal.id}">${icon('plus', 'sm')} Thêm món</button>
+    <div class="meal-foot-row">
+      <button type="button" class="btn ghost block meal-add" data-action="add-food" data-meal="${meal.id}" id="add-food-${meal.id}">${icon('plus', 'sm')} Thêm món</button>
+      ${items.length ? `<button type="button" class="btn ghost sm meal-save-preset" data-action="save-meal-preset" data-meal="${meal.id}" aria-label="Lưu ${meal.label} thành bữa ăn ruột">Lưu bữa ruột</button>` : ''}
+    </div>
   </section>`;
 }
 
@@ -1479,6 +1494,8 @@ function openFoodPicker(mealId = defaultMeal()) {
 
 function openFoodAmount({ food, mealId, log = null, onBack }) {
   const isServ = food.unit === 'serving';
+  const rcMeta = !log && !isServ ? getRawCookedMeta(food) : { convertible: false, baseState: 'raw', yield: 1 };
+  let cookState = rcMeta.baseState || 'raw';
   let amount = log ? log.grams : food.serving?.g || (isServ ? 1 : 100);
   let meal = log ? log.meal : mealId;
   const chips = isServ
@@ -1488,16 +1505,23 @@ function openFoodAmount({ food, mealId, log = null, onBack }) {
         ...[50, 100, 150, 200].filter((g) => g !== food.serving?.g).map((g) => [g, `${g}g`]),
       ];
 
+  const calcCurrent = () => (rcMeta.convertible ? L.calcRawCookedMacros(food, amount, cookState, rcMeta) : L.calcFoodMacros(food, amount));
+
   const preview = () => {
-    const m = L.calcFoodMacros(food, amount);
+    const m = calcCurrent();
+    const eqNote = rcMeta.convertible
+      ? `<p class="hint" style="grid-column:1/-1;text-align:center;margin:2px 0 0">${cookState === 'raw' ? `≈ ${fmt(m.cookedGrams, 0)}g khi nấu chín` : `≈ ${fmt(m.rawGrams, 0)}g trọng lượng sống`} (×${rcMeta.yield})</p>`
+      : '';
     return `<div class="stat"><span class="v">${fmt(m.kcal, 0)}</span><span class="k">kcal</span></div>
       <div class="stat"><span class="v" style="color:var(--protein)">${fmt(m.p)}</span><span class="k">Đạm</span></div>
       <div class="stat"><span class="v" style="color:var(--carb)">${fmt(m.c)}</span><span class="k">Carb</span></div>
-      <div class="stat"><span class="v" style="color:var(--fat)">${fmt(m.f)}</span><span class="k">Fat${m.fiber ? ` · Xơ ${fmt(m.fiber)}` : ''}</span></div>`;
+      <div class="stat"><span class="v" style="color:var(--fat)">${fmt(m.f)}</span><span class="k">Fat${m.fiber ? ` · Xơ ${fmt(m.fiber)}` : ''}</span></div>
+      ${eqNote}`;
   };
   sheet.open({
     title: log ? 'Sửa món ăn' : 'Chọn khẩu phần',
-    body: `<div class="amount-hero"><h3>${esc(food.name)}</h3><p class="muted small" style="margin:0">${isServ ? '1 phần/bát' : '100 g'}: ${fmt(food.kcal, 0)} kcal · P ${fmt(food.p)} · C ${fmt(food.c)} · F ${fmt(food.f)}${food.fiber ? ` · Xơ ${fmt(food.fiber)}` : ''}</p></div>
+    body: `<div class="amount-hero"><h3>${esc(food.name)}</h3><p class="muted small" style="margin:0">${isServ ? '1 phần/bát' : `100 g${rcMeta.convertible ? (rcMeta.baseState === 'cooked' ? ' chín' : ' sống') : ''}`}: ${fmt(food.kcal, 0)} kcal · P ${fmt(food.p)} · C ${fmt(food.c)} · F ${fmt(food.f)}${food.fiber ? ` · Xơ ${fmt(food.fiber)}` : ''}</p></div>
+      ${rcMeta.convertible ? `<div class="field" style="margin-bottom:10px"><span>Trạng thái cân thực tế</span><div class="seg"><button type="button" data-sa="cook-state" data-v="raw" aria-pressed="${cookState === 'raw'}">Cân sống (Raw)</button><button type="button" data-sa="cook-state" data-v="cooked" aria-pressed="${cookState === 'cooked'}">Cân chín (Cooked)</button></div></div>` : ''}
       <div class="amount-input">
         <button type="button" class="icon-btn" data-sa="dec" aria-label="Giảm">${icon('minus')}</button>
         <input id="food-grams" inputmode="decimal" value="${inVal(amount)}" aria-label="${isServ ? 'Số phần' : 'Số gram'}" autocomplete="off"><span class="unit">${isServ ? 'phần' : 'g'}</span>
@@ -1520,7 +1544,11 @@ function openFoodAmount({ food, mealId, log = null, onBack }) {
         const b = e.target.closest('[data-sa]');
         if (!b) return;
         const a = b.dataset.sa;
-        if (a === 'inc' || a === 'dec') {
+        if (a === 'cook-state') {
+          cookState = b.dataset.v;
+          body.querySelectorAll('[data-sa="cook-state"]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+          upd();
+        } else if (a === 'inc' || a === 'dec') {
           const step = isServ ? 0.5 : 10;
           amount = Math.max(0, L.round(amount + (a === 'inc' ? step : -step), 1));
           inp.value = inVal(amount);
@@ -1548,22 +1576,29 @@ function openFoodAmount({ food, mealId, log = null, onBack }) {
             inp.focus();
             return;
           }
-          const m = L.calcFoodMacros(food, amount);
+          const m = calcCurrent();
+          const stateTag = rcMeta.convertible && cookState !== rcMeta.baseState
+            ? ` (${cookState === 'cooked' ? 'chín' : 'sống'})`
+            : '';
           const rec = {
             id: log ? log.id : uid('log'),
             date: log ? log.date : state.n.date,
             meal,
             foodId: food.id || null,
-            name: food.name,
+            name: `${food.name}${stateTag}`,
             unit: food.unit || '100g',
             grams: L.round(amount, 1),
-            ...m,
+            kcal: m.kcal,
+            p: m.p,
+            c: m.c,
+            f: m.f,
+            fiber: m.fiber,
             createdAt: log ? log.createdAt : Date.now(),
           };
           await db.put('foodLogs', rec);
           sheet.close();
           renderNutrition();
-          toast(log ? 'Đã cập nhật' : `Đã thêm ${food.name} (${fmt(amount, isServ ? 1 : 0)} ${isServ ? 'phần' : 'g'})`, 'success');
+          toast(log ? 'Đã cập nhật' : `Đã thêm ${rec.name} (${fmt(amount, isServ ? 1 : 0)} ${isServ ? 'phần' : 'g'})`, 'success');
         }
       });
     },
@@ -1707,6 +1742,9 @@ function renderProgress() {
   const bmUnit = bm === 'bf' ? '%' : bm === 'waist' ? 'cm' : 'kg';
   const bmColor = bm === 'lbm' ? 'var(--ok)' : bm === 'bf' ? 'var(--protein)' : bm === 'waist' ? 'var(--carb)' : 'var(--accent-bright)';
 
+  const ma7 = L.movingAveragePoints(bodyPts, 7);
+  const muscleVol = L.weeklyMuscleVolume(state.sessions, state.exercises, { mode: state.p.volMode || 'week', today });
+
   const volDelta = prev.volume > 0 ? Math.round(((cur.volume - prev.volume) / prev.volume) * 100) : null;
   const goal = state.settings.profile.goal;
   const wChange = w30.change;
@@ -1745,7 +1783,11 @@ function renderProgress() {
 
       ${segHtml('body-metric', [['kg', 'Cân'], ['lbm', 'LBM'], ['bf', '% Mỡ'], ['waist', 'Vòng eo']], bm)}
       <div style="margin-top:6px">${segHtml('w-range', [[30, '30 ngày'], [90, '90 ngày'], [0, 'Tất cả']], state.p.range)}</div>
-      ${lineChart(bodyPts, { unit: bmUnit, color: bmColor, emptyText: 'Chưa có số liệu cho chỉ số này', ariaLabel: 'Biểu đồ chỉ số cơ thể' })}
+      ${ma7.latest !== null ? `<div class="ma-legend" id="ma7-legend">
+        <span><i class="ma-dot" style="background:${bmColor}"></i>Từng ngày</span>
+        <span><i class="ma-line"></i>TB 7 ngày: <b>${fmt(ma7.latest)} ${bmUnit}</b>${ma7.delta7 !== null ? ` (${ma7.delta7 > 0 ? '+' : ''}${fmt(ma7.delta7)} / 7ng)` : ''}</span>
+      </div>` : ''}
+      ${lineChart(bodyPts, { unit: bmUnit, color: bmColor, trendPoints: bodyPts.length >= 3 ? ma7.points : null, trendColor: '#f4f4f6', emptyText: 'Chưa có số liệu cho chỉ số này', ariaLabel: 'Biểu đồ chỉ số cơ thể kèm đường trung bình 7 ngày' })}
       <details style="margin-top:8px"><summary class="muted small" style="min-height:42px;display:flex;align-items:center;cursor:pointer">Lịch sử check-in (${state.weights.length} ngày) ▾</summary>
         <ul class="rows">${[...state.weights].reverse().slice(0, 30).map((w) => {
           const extras = [
@@ -1756,6 +1798,25 @@ function renderProgress() {
           return `<li><div class="nm"><strong>${fmt(w.kg)} kg</strong><small>${esc(L.fmtDateLong(w.date))}${extras ? ` · ${extras}` : ''}</small></div><button type="button" class="icon-btn plain danger" data-action="delete-weight" data-date="${w.date}" aria-label="Xoá ngày ${L.fmtDateShort(w.date)}">${icon('trash', 'sm')}</button></li>`;
         }).join('')}</ul>
       </details>
+    </section>
+
+    <section class="card" aria-labelledby="h-muscle-vol" id="muscle-vol-card">
+      <div class="ai-head-row" style="margin-bottom:8px">
+        <div>
+          <h3 class="card-title" id="h-muscle-vol" style="margin:0">Bản đồ Volume nhóm cơ</h3>
+          <p class="muted small" style="margin:2px 0 0">Số set hoàn thành so với vùng tăng cơ tối ưu PT (10–20 set/tuần)</p>
+        </div>
+      </div>
+      <div style="margin-bottom:12px">${segHtml('vol-mode', [['week', 'Tuần này'], ['7d', '7 ngày qua']], state.p.volMode || 'week')}</div>
+      <div class="mv-list">
+        ${muscleVol.map((m) => `<div class="mv-row">
+          <div class="mv-top">
+            <strong>${esc(m.muscle)}</strong>
+            <span class="mv-meta"><b>${m.sets}</b> / ${m.min}–${m.max} set <em class="mv-badge st-${m.status}">${esc(m.statusLabel)}</em></span>
+          </div>
+          <div class="mv-bar"><i class="st-${m.status}" style="width:${m.pct}%"></i><span class="mv-opt-mark" style="left:${Math.round((m.min / m.max) * 100)}%" aria-hidden="true"></span></div>
+        </div>`).join('')}
+      </div>
     </section>
 
     <section class="card" aria-labelledby="h-weekly-ov">
@@ -2153,9 +2214,9 @@ async function loadSampleData() {
   await refreshCache();
 }
 
-/** Tự động nâng cấp kho bài tập (167 bài), thực phẩm (189 món) & lịch PT Nguyễn Công cho người dùng từ v1 mà không mất lịch sử. */
+/** Tự động nâng cấp kho bài tập (279 bài gồm máy Smith), thực phẩm (317 món), bữa ăn ruột & lịch PT mà không mất lịch sử. */
 async function upgradeV1LibraryIfNeeded() {
-  if (state.settings.hfiSeeded >= 2 && state.exercises.length >= 100 && state.foods.length >= 100) return;
+  if (state.settings.hfiSeeded >= 3 && state.exercises.length >= 250 && state.foods.length >= 300) return;
   const exNames = new Set(state.exercises.map((e) => e.name.toLowerCase()));
   const newEx = SAMPLE_EXERCISES.filter((e) => !exNames.has(e.name.toLowerCase()));
   if (newEx.length) await db.bulkPut('exercises', newEx);
@@ -2168,7 +2229,11 @@ async function upgradeV1LibraryIfNeeded() {
   const ptTpls = SAMPLE_TEMPLATES.filter((t) => t.id.startsWith('tpl_pt_') && !tplIds.has(t.id));
   if (ptTpls.length) await db.bulkPut('templates', ptTpls);
 
-  state.settings.hfiSeeded = 2;
+  if (!Array.isArray(state.settings.mealPresets) || !state.settings.mealPresets.length) {
+    state.settings.mealPresets = DEFAULT_MEAL_PRESETS.map((p) => ({ ...p, items: p.items.map((it) => ({ ...it })) }));
+  }
+
+  state.settings.hfiSeeded = 3;
   persistSettings();
   await refreshCache();
 }
@@ -2225,6 +2290,7 @@ const segHandlers = {
   'set-goal': (v) => { state.settings.profile.goal = v; afterProfileSeg(); },
   'body-metric': (v) => { state.p.bodyMetric = v; renderProgress(); },
   'w-range': (v) => { state.p.range = Number(v); renderProgress(); },
+  'vol-mode': (v) => { state.p.volMode = v; renderProgress(); },
   'pr-metric': (v) => { state.p.metric = v; renderProgress(); },
 };
 function afterProfileSeg() {
@@ -2276,6 +2342,76 @@ const actions = {
   'n-today': () => { state.n.date = state.today; renderNutrition(); },
   'add-food': (el) => openFoodPicker(el.dataset.meal),
   'edit-log': (el) => openLogEditor(el.dataset.id),
+  'open-meal-presets': () =>
+    openMealPresetsSheet({
+      sheet, state, db, uid, persistSettings,
+      defaultMealId: defaultMeal(),
+      toast,
+      onSaved: () => { if (state.tab === 'nutrition') renderNutrition(); },
+    }),
+  'open-raw-cooked': () =>
+    openRawCookedSwapSheet({
+      sheet, state, db, uid,
+      defaultMealId: defaultMeal(),
+      toast,
+      onSaved: () => { if (state.tab === 'nutrition') renderNutrition(); },
+    }),
+  'open-macro-filler': () => {
+    const logs = state.n.logs || [];
+    openMacroFillerSheet({
+      sheet, state, db, uid,
+      tot: L.sumMacros(logs),
+      targets: state.settings.targets,
+      defaultMealId: defaultMeal(),
+      toast,
+      onSaved: () => { if (state.tab === 'nutrition') renderNutrition(); },
+    });
+  },
+  'copy-yesterday': async () => {
+    const yDate = L.addDays(state.n.date, -1);
+    const yLogs = (await db.getAllByIndex('foodLogs', 'date', yDate)).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    if (!yLogs.length) {
+      toast(`Ngày ${L.fmtDateShort(yDate)} chưa có món nào để sao chép`, 'error');
+      return;
+    }
+    const existing = state.n.logs || [];
+    if (existing.length && !confirm(`Sao chép thêm ${yLogs.length} món từ ngày ${L.fmtDateShort(yDate)} vào ${dateLabel(state.n.date)}?`)) return;
+    const now = Date.now();
+    for (let i = 0; i < yLogs.length; i++) {
+      const it = yLogs[i];
+      await db.put('foodLogs', {
+        ...it,
+        id: uid('log'),
+        date: state.n.date,
+        createdAt: now + i,
+      });
+    }
+    renderNutrition();
+    toast(`Đã sao chép ${yLogs.length} món từ ${L.fmtDateShort(yDate)}`, 'success');
+  },
+  'save-meal-preset': (el) => {
+    const mId = el.dataset.meal;
+    const items = (state.n.logs || []).filter((l) => l.meal === mId);
+    if (!items.length) return;
+    const suggested = `${mealLabel(mId)} (${items.map((x) => x.name.split('(')[0].trim()).slice(0, 2).join(' + ')})`;
+    const name = prompt('Đặt tên cho Bữa ăn ruột này:', suggested);
+    if (!name || !name.trim()) return;
+    const rec = {
+      id: uid('mp'),
+      name: name.trim().slice(0, 80),
+      tag: mealLabel(mId),
+      defaultMeal: mId,
+      items: items.map((it) => ({
+        foodId: it.foodId || null,
+        name: it.name,
+        grams: it.grams,
+        unit: it.unit || '100g',
+      })),
+    };
+    state.settings.mealPresets = [rec, ...(state.settings.mealPresets || [])];
+    persistSettings();
+    toast(`Đã lưu "${rec.name}" vào Bữa ăn ruột`, 'success');
+  },
   'pick-tdee-method': (el) => { state.calc.tdeeMethod = el.dataset.method; renderNutrition(); },
   'calc-apply': applyCalculator,
   'apply-clinical': applyClinical,

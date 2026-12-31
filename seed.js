@@ -4,9 +4,11 @@
 // - Lịch sử 4 tuần tập (có RPE, đánh giá tạ, tempo), nhật ký cơ thể (kg, % mỡ, bước chân, vòng eo) & bữa ăn.
 import { toISODate, addDays, parseISODate, parseRepRange, round } from './logic.js';
 import { HFI_EXERCISES, HFI_FOODS } from './data_hfi.js';
+import { EXTRA_EXERCISES, EXTRA_FOODS, DEFAULT_MEAL_PRESETS } from './data_extended.js';
 
-export const SAMPLE_EXERCISES = HFI_EXERCISES;
-export const SAMPLE_FOODS = HFI_FOODS;
+export const SAMPLE_EXERCISES = [...HFI_EXERCISES, ...EXTRA_EXERCISES];
+export const SAMPLE_FOODS = [...HFI_FOODS, ...EXTRA_FOODS];
+export { DEFAULT_MEAL_PRESETS };
 
 function findEx(query) {
   const q = query.toLowerCase();

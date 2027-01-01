@@ -5,6 +5,7 @@
 
 import * as L from './logic.js';
 import { getRawCookedMeta } from './data_extended.js';
+import { rankByQuery } from './exercise_ui.js';
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -86,11 +87,15 @@ export function openMealPresetsSheet({ sheet, state, db, uid, persistSettings, d
       <button type="button" class="btn block" style="margin-top:14px" data-sa="open-create" id="btn-new-preset">${icon('plus', 'sm')} Tạo bữa ăn ruột mới</button>`;
   };
 
+  const renderCreateFoodItems = (q) => {
+    const filtered = (q.trim() ? rankByQuery(state.foods, q, (f) => f.name, (f) => f.cat || '') : state.foods).slice(0, 24);
+    if (!filtered.length) return `<div class="list-empty">Không tìm thấy món phù hợp.</div>`;
+    return filtered.map((f) => `<button type="button" class="list-item" data-sa="add-draft" data-fid="${esc(f.id)}">
+      <div class="nm"><strong>${esc(f.name)}</strong><small>${f.unit === 'serving' ? '1 phần' : '100g'} · P ${fmt(f.p)} · C ${fmt(f.c)} · F ${fmt(f.f)}</small></div>
+      <span class="kc">+ Thêm</span></button>`).join('');
+  };
+
   const renderCreate = () => {
-    const q = norm(foodSearch);
-    const filtered = state.foods
-      .filter((f) => !q || norm(f.name).includes(q) || norm(f.cat || '').includes(q))
-      .slice(0, 18);
     const draftTot = L.sumMacros(draftItems.map((it) => L.calcFoodMacros(it.food, it.grams)));
 
     return `
@@ -112,10 +117,8 @@ export function openMealPresetsSheet({ sheet, state, db, uid, persistSettings, d
               </li>`).join('')}</ul>`
             : `<p class="muted small" style="margin:6px 0 0">Chọn các món bên dưới để ghép thành bữa ruột.</p>`}
         </div>
-        <div class="search-box">${icon('search')}<input class="input" type="search" id="mp-food-search" value="${esc(foodSearch)}" placeholder="Tìm trong ${state.foods.length} món để thêm vào combo…" autocomplete="off"></div>
-        <div class="list" style="max-height:200px;overflow:auto">${filtered.map((f) => `<button type="button" class="list-item" data-sa="add-draft" data-fid="${esc(f.id)}">
-          <div class="nm"><strong>${esc(f.name)}</strong><small>${f.unit === 'serving' ? '1 phần' : '100g'} · P ${fmt(f.p)} · C ${fmt(f.c)} · F ${fmt(f.f)}</small></div>
-          <span class="kc">+ Thêm</span></button>`).join('')}</div>
+        <div class="search-box">${icon('search')}<input class="input" type="search" id="mp-food-search" value="${esc(foodSearch)}" placeholder="Tìm trong ${state.foods.length} món để thêm vào combo…" autocomplete="off" enterkeyhint="search"></div>
+        <div class="list sheet-scroll-list" id="mp-food-list" style="min-height:180px;max-height:220px">${renderCreateFoodItems(foodSearch)}</div>
         <div class="sheet-actions">
           <button type="button" class="btn" data-sa="cancel-create">Quay lại</button>
           <button type="button" class="btn primary" data-sa="save-preset" id="btn-save-preset">Lưu bữa ruột</button>
@@ -125,6 +128,7 @@ export function openMealPresetsSheet({ sheet, state, db, uid, persistSettings, d
 
   sheet.open({
     title: 'Thư viện bữa ăn ruột',
+    tall: true,
     body: renderList(),
     onMount(body) {
       const rerender = () => {
@@ -132,12 +136,13 @@ export function openMealPresetsSheet({ sheet, state, db, uid, persistSettings, d
         if (creating) {
           body.querySelector('#mp-name')?.addEventListener('input', (e) => { draftName = e.target.value; });
           const sInp = body.querySelector('#mp-food-search');
+          const listEl = body.querySelector('#mp-food-list');
           sInp?.addEventListener('input', (e) => {
             foodSearch = e.target.value;
-            const pos = sInp.selectionStart;
-            rerender();
-            const re = body.querySelector('#mp-food-search');
-            if (re) { re.focus(); try { re.setSelectionRange(pos, pos); } catch { /* ignore */ } }
+            if (listEl) {
+              listEl.innerHTML = renderCreateFoodItems(foodSearch);
+              listEl.scrollTop = 0;
+            }
           });
           body.querySelectorAll('[data-draft-g]').forEach((inp) => {
             inp.addEventListener('change', () => {
@@ -263,22 +268,24 @@ export function openRawCookedSwapSheet({ sheet, state, db, uid, defaultMealId = 
   let pickingFor = null; // null | 'src' | 'tgt'
   let pickerSearch = '';
 
-  const renderPicker = () => {
-    const q = norm(pickerSearch);
-    const list = gramFoods.filter((f) => !q || norm(f.name).includes(q) || norm(f.cat || '').includes(q)).slice(0, 45);
-    return `
-      <div class="search-box" style="margin-bottom:10px">${icon('search')}<input class="input" type="search" id="rc-search" value="${esc(pickerSearch)}" placeholder="Tìm trong ${gramFoods.length} thực phẩm (thịt lợn, gà, bò, cá, cơm…)" autocomplete="off"></div>
+  const renderPickerItems = (q) => {
+    const list = (q.trim() ? rankByQuery(gramFoods, q, (f) => f.name, (f) => f.cat || '') : gramFoods).slice(0, 45);
+    if (!list.length) return `<div class="list-empty">Không tìm thấy thực phẩm phù hợp.</div>`;
+    return list.map((f) => {
+      const meta = getRawCookedMeta(f);
+      return `<button type="button" class="list-item" data-sa="pick-food" data-fid="${esc(f.id)}">
+        <div class="nm"><strong>${esc(f.name)}</strong><small>${esc(f.cat)} · ${meta.baseState === 'cooked' ? 'Chuẩn chín' : 'Chuẩn sống'} (×${meta.yield}) · P ${fmt(f.p)} · C ${fmt(f.c)} · F ${fmt(f.f)}</small></div>
+        <span class="kc">${fmt(f.kcal, 0)} kcal</span></button>`;
+    }).join('');
+  };
+
+  const renderPicker = () => `
+      <div class="search-box" style="margin-bottom:10px">${icon('search')}<input class="input" type="search" id="rc-search" value="${esc(pickerSearch)}" placeholder="Tìm trong ${gramFoods.length} thực phẩm (thịt lợn, gà, bò, cá, cơm…)" autocomplete="off" enterkeyhint="search"></div>
       <div class="chip-row" style="margin-bottom:12px">
         ${QUICK_SWAP_FOODS.map((qf) => `<button type="button" class="chip" data-sa="pick-quick" data-q="${esc(qf.q)}">${esc(qf.label)}</button>`).join('')}
       </div>
-      <div class="list" style="max-height:330px;overflow:auto">${list.map((f) => {
-        const meta = getRawCookedMeta(f);
-        return `<button type="button" class="list-item" data-sa="pick-food" data-fid="${esc(f.id)}">
-          <div class="nm"><strong>${esc(f.name)}</strong><small>${esc(f.cat)} · ${meta.baseState === 'cooked' ? 'Chuẩn chín' : 'Chuẩn sống'} (×${meta.yield}) · P ${fmt(f.p)} · C ${fmt(f.c)} · F ${fmt(f.f)}</small></div>
-          <span class="kc">${fmt(f.kcal, 0)} kcal</span></button>`;
-      }).join('')}</div>
+      <div class="list sheet-scroll-list" id="rc-pick-list" style="min-height:240px;max-height:360px">${renderPickerItems(pickerSearch)}</div>
       <button type="button" class="btn block" style="margin-top:12px" data-sa="close-pick">Quay lại bảng quy đổi</button>`;
-  };
 
   const renderConverter = () => {
     const srcMeta = getRawCookedMeta(srcFood);
@@ -384,18 +391,20 @@ export function openRawCookedSwapSheet({ sheet, state, db, uid, defaultMealId = 
 
   sheet.open({
     title: 'Quy đổi Sống – Chín 1 chạm',
+    tall: true,
     body: renderConverter(),
     onMount(body) {
       const rerender = () => {
         body.innerHTML = pickingFor ? renderPicker() : renderConverter();
         if (pickingFor) {
           const sInp = body.querySelector('#rc-search');
+          const listEl = body.querySelector('#rc-pick-list');
           sInp?.addEventListener('input', (e) => {
             pickerSearch = e.target.value;
-            const pos = sInp.selectionStart;
-            rerender();
-            const re = body.querySelector('#rc-search');
-            if (re) { re.focus(); try { re.setSelectionRange(pos, pos); } catch { /* ignore */ } }
+            if (listEl) {
+              listEl.innerHTML = renderPickerItems(pickerSearch);
+              listEl.scrollTop = 0;
+            }
           });
         } else {
           const gInp = body.querySelector('#rc-grams');

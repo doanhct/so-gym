@@ -85,8 +85,9 @@ async function run() {
       const keys = (await cache.keys()).map((r) => new URL(r.url).pathname);
       return { active: !!reg.active, cacheNames, cachedCount: keys.length };
     });
-    assert.ok(swInfo.active && swInfo.cachedCount >= 22, `SW phải cache >=22 file, thực tế ${swInfo.cachedCount}`);
-    console.log(`✓ Service Worker v2.4 active, đã cache ${swInfo.cachedCount} tài nguyên (${swInfo.cacheNames.join(', ')})`);
+    assert.ok(swInfo.active && swInfo.cachedCount >= 24, `SW phải cache >=24 file, thực tế ${swInfo.cachedCount}`);
+    assert.ok(swInfo.cacheNames.some((n) => n.includes('v2.5.0')), `Cache phải là v2.5.0, thực tế ${swInfo.cacheNames.join(', ')}`);
+    console.log(`✓ Service Worker v2.5.0 active, đã cache ${swInfo.cachedCount} tài nguyên (${swInfo.cacheNames.join(', ')})`);
 
     // Kiểm tra khóa chống phóng to thu nhỏ trên mobile/iOS
     const zoomGuard = await page.evaluate(() => ({
@@ -101,7 +102,7 @@ async function run() {
     await page.waitForFunction(() => document.documentElement.dataset.ready === '1');
     assert.ok(await page.evaluate(() => !!navigator.serviceWorker.controller));
 
-    // 2. Tập luyện: kiểm tra máy tính RPE/%1RM + bắt đầu buổi + ghi set (RIR + Đánh giá tạ) + đồng hồ nghỉ
+    // 2. Tập luyện: máy tính RPE/%1RM + bắt đầu buổi + ghi set + Rest Timer endTimestamp + Quick Swap + Thư viện chuyển động & Chi tiết bài tập
     await page.click('#btn-rpe-calc');
     await page.waitForSelector('.rm-table');
     await checkNoOverflow(page, 'rpe-rm-sheet');
@@ -132,10 +133,83 @@ async function run() {
     await page.click('#ex-card-0 .set[data-si="0"] .check');
     await page.waitForSelector('#ex-card-0 .set[data-si="0"].done');
     assert.equal(await page.evaluate(() => document.querySelector('#rest-dock').dataset.state), 'running');
+
+    // Kiểm tra Rest Timer lưu endTimestamp tuyệt đối và sync chính xác sau khi giả lập chuyển nền 40s
+    const restSyncCheck = await page.evaluate(() => {
+      const saved = JSON.parse(localStorage.getItem('soGym.rest') || 'null');
+      const hasTs = saved && Number(saved.endTimestamp) > Date.now();
+      // Giả lập quay lại app sau 40 giây ở nền
+      const shifted = { ...saved, endTimestamp: Date.now() + 25000, endAt: Date.now() + 25000 };
+      localStorage.setItem('soGym.rest', JSON.stringify(shifted));
+      window.SoGym.rest.endAt = shifted.endTimestamp;
+      window.SoGym.rest.sync();
+      return { hasTs, display: document.querySelector('#rd-time')?.textContent?.trim() || '' };
+    });
+    assert.equal(restSyncCheck.hasTs, true, 'Rest Timer phải lưu endTimestamp tuyệt đối');
+    assert.ok(restSyncCheck.display === '0:25' || restSyncCheck.display === '0:24', `Rest Timer sync sai sau nền: ${restSyncCheck.display}`);
     await page.screenshot({ path: path.join(OUT, 'v2-01-workout.png') });
     await checkNoOverflow(page, 'workout');
     await page.click('#rest-stop');
-    console.log('✓ Tập luyện v2: máy tính RPE/%1RM, RIR tự động, đánh giá tạ Nhẹ/Vừa/Nặng, đồng hồ nghỉ OK');
+
+    // 2a. Kiểm tra Quick Swap bài tập (đổi bài #1 mà không hỏng bài #0 hay lịch gốc)
+    const swapBefore = await page.evaluate(() => ({
+      ex0Name: document.querySelector('#ex-card-0 .ex-title h3')?.textContent?.trim(),
+      ex1Name: document.querySelector('#ex-card-1 .ex-title h3')?.textContent?.trim(),
+      tplCount: window.SoGym.state.templates.length,
+      tplFirstEx: window.SoGym.state.templates[0]?.exercises?.map((x) => x.exerciseId),
+    }));
+    await page.evaluate(() => document.querySelector('#btn-swap-ex-1')?.scrollIntoView({ block: 'center' }));
+    await page.click('#btn-swap-ex-1');
+    await page.waitForSelector('#swap-list .swap-pick');
+    await new Promise((r) => setTimeout(r, 300));
+    await page.screenshot({ path: path.join(OUT, 'v2-11-quick-swap.png') });
+    await checkNoOverflow(page, 'quick-swap');
+    const swapCandidate = await page.evaluate(() => document.querySelector('#swap-list .swap-pick strong')?.textContent?.trim());
+    await page.click('#swap-list .swap-pick');
+    await new Promise((r) => setTimeout(r, 320));
+    const swapAfter = await page.evaluate(() => ({
+      ex0Name: document.querySelector('#ex-card-0 .ex-title h3')?.textContent?.trim(),
+      ex0Done: !!document.querySelector('#ex-card-0 .set[data-si="0"].done'),
+      ex1Name: document.querySelector('#ex-card-1 .ex-title h3')?.textContent?.trim(),
+      tplFirstEx: window.SoGym.state.templates[0]?.exercises?.map((x) => x.exerciseId),
+    }));
+    assert.equal(swapAfter.ex0Name, swapBefore.ex0Name, 'Đổi bài #1 không được ảnh hưởng bài #0');
+    assert.equal(swapAfter.ex0Done, true, 'Set đã hoàn thành của bài #0 phải giữ nguyên');
+    assert.equal(swapAfter.ex1Name, swapCandidate, 'Bài #1 phải đổi sang bài đã chọn');
+    assert.deepEqual(swapAfter.tplFirstEx, swapBefore.tplFirstEx, 'Lịch tập gốc không được thay đổi');
+    console.log(`✓ Quick Swap 1 chạm: "${swapBefore.ex1Name}" → "${swapAfter.ex1Name}" (giữ nguyên bài khác & lịch gốc) OK`);
+
+    // 2a2. Kiểm tra Thư viện bài tập lọc Nhóm cơ (Vai) -> Chuyển động -> Màn hình Chi tiết bài tập
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.click('#btn-manage-templates');
+    await page.waitForSelector('#btn-exercise-library');
+    await new Promise((r) => setTimeout(r, 300));
+    await page.click('#btn-exercise-library');
+    await page.waitForSelector('#lib-list .ex-lib-row');
+    await new Promise((r) => setTimeout(r, 300));
+    await page.click('.cat-pills [data-sa="cat"][data-cat="Vai"]');
+    await page.waitForSelector('#mv-pills [data-sa="mv"]');
+    await page.click('#mv-pills [data-sa="mv"][data-mv*="Shoulder Abduction"]');
+    await new Promise((r) => setTimeout(r, 150));
+    const abdCount = await page.evaluate(() => document.querySelectorAll('#lib-list .ex-lib-row').length);
+    assert.ok(abdCount >= 4, `Lọc Vai -> Shoulder Abduction phải có >= 4 bài, thực tế ${abdCount}`);
+    await page.screenshot({ path: path.join(OUT, 'v2-12-exercise-movements.png') });
+    await checkNoOverflow(page, 'exercise-library-movements');
+    await page.click('#lib-list [data-sa="detail"]');
+    await page.waitForSelector('#similar-ex-list .list-item');
+    await new Promise((r) => setTimeout(r, 300));
+    const detailInfo = await page.evaluate(() => ({
+      steps: document.querySelectorAll('.guide-steps li').length,
+      mvTags: document.querySelectorAll('.ex-detail-sec .mv-tag').length,
+      simCount: document.querySelectorAll('#similar-ex-list .list-item').length,
+    }));
+    assert.equal(detailInfo.steps, 3, 'Chi tiết bài tập phải có 3 bước kỹ thuật');
+    assert.ok(detailInfo.mvTags >= 1 && detailInfo.simCount >= 3, `Phải có chuyển động & bài tương đồng: ${JSON.stringify(detailInfo)}`);
+    await page.screenshot({ path: path.join(OUT, 'v2-13-exercise-detail.png') });
+    await checkNoOverflow(page, 'exercise-detail');
+    await page.click('#sheet-close');
+    await new Promise((r) => setTimeout(r, 320));
+    console.log(`✓ Thư viện Chuyển động (Vai → Shoulder Abduction: ${abdCount} bài) & Chi tiết bài tập (${detailInfo.simCount} bài tương đồng) OK`);
 
     // 2b. AI Coach Offline + Playbook (96 kịch bản) + Copy Prompt
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -153,14 +227,35 @@ async function run() {
     await new Promise((r) => setTimeout(r, 320));
     console.log(`✓ AI Coach Offline & Playbook (${pbCount} kịch bản) OK`);
 
-    // 3. Dinh dưỡng: Nhật ký (thêm Phở bò tái 1 phần) + Bữa ruột + Đổi Sống-Chín + Bù Macro + Tính HFI & Quy đổi PNT
+    // 3. Dinh dưỡng: kiểm tra Fix tìm kiếm món ăn neo đỉnh + xếp hạng thông minh + thêm Phở bò tái
     await page.click('#nav-nutrition');
     await page.waitForSelector('#kcal-eaten');
     const kcalBefore = await page.evaluate(() => Number(document.querySelector('#kcal-eaten').textContent.replace(/\./g, '')));
     await page.click('#add-food-dinner');
     await page.waitForSelector('#food-search');
+    await new Promise((r) => setTimeout(r, 300));
     await page.type('#food-search', 'pho bo tai');
     await page.waitForSelector('#food-list .list-item');
+    const foodSearchMetrics = await page.evaluate(() => {
+      const root = document.querySelector('#sheet-root');
+      const list = document.querySelector('#food-list');
+      const first = document.querySelector('#food-list .list-item');
+      const searchBox = document.querySelector('#food-search');
+      const sRect = searchBox.getBoundingClientRect();
+      const fRect = first.getBoundingClientRect();
+      return {
+        isTall: root.classList.contains('tall'),
+        justify: getComputedStyle(list).justifyContent,
+        firstName: first.querySelector('strong')?.textContent?.trim(),
+        gapFromSearch: Math.round(fRect.top - sRect.bottom),
+        firstTop: Math.round(fRect.top),
+      };
+    });
+    assert.equal(foodSearchMetrics.isTall, true, 'Sheet tìm kiếm món ăn phải cố định chiều cao (.tall)');
+    assert.ok(['flex-start', 'start', 'flow-start'].includes(foodSearchMetrics.justify), `Danh sách kết quả phải neo đỉnh, thực tế ${foodSearchMetrics.justify}`);
+    assert.equal(foodSearchMetrics.firstName, 'Phở bò tái', `Món khớp chính xác phải lên đầu, thực tế: ${foodSearchMetrics.firstName}`);
+    assert.ok(foodSearchMetrics.firstTop < 360, `Kết quả đầu phải nằm ngay trên đầu (top=${foodSearchMetrics.firstTop}px), không tụt xuống đáy`);
+    await page.screenshot({ path: path.join(OUT, 'v2-14-food-search-top.png') });
     await page.click('#food-list .list-item');
     await page.waitForSelector('#btn-save-food-log');
     await page.click('#btn-save-food-log');
@@ -270,21 +365,25 @@ async function run() {
       wkRows: document.querySelectorAll('.wk-table tbody tr').length,
       hasMa7: !!document.querySelector('#ma7-legend'),
       mvRows: document.querySelectorAll('#muscle-vol-card .mv-row').length,
+      hasClientLabel: /\bclient\b|học viên/i.test(document.querySelector('#progress-view')?.textContent || ''),
     }));
     assert.equal(pStats.svgs, 3);
     assert.equal(pStats.wkRows, 6);
     assert.equal(pStats.hasMa7, true, 'Phải hiển thị đường trung bình 7 ngày');
     assert.equal(pStats.mvRows, 7, 'Bản đồ Volume phải có 7 nhóm cơ');
+    assert.equal(pStats.hasClientLabel, false, 'Tab Tiến bộ không được còn nhãn Client / Học viên');
     await page.screenshot({ path: path.join(OUT, 'v2-04-progress.png') });
     await page.evaluate(() => document.querySelector('#muscle-vol-card')?.scrollIntoView({ block: 'center' }));
     await new Promise((r) => setTimeout(r, 150));
-    await page.screenshot({ path: path.join(OUT, 'v2-11-muscle-vol.png') });
+    await page.screenshot({ path: path.join(OUT, 'v2-15-muscle-vol.png') });
     await checkNoOverflow(page, 'progress');
-    console.log(`✓ Tiến bộ v2.4: Đường TB 7 ngày, Bản đồ Volume 7 nhóm cơ, Check-in & 3 biểu đồ SVG OK`);
+    console.log(`✓ Tiến bộ v2.5: Cá nhân hóa 100%, Đường TB 7 ngày, Bản đồ Volume 7 nhóm cơ, Check-in & 3 biểu đồ SVG OK`);
 
     // 5. Cài đặt: 3 ô OpenAI-compatible (Base URL có "/" cuối, API Key Ẩn/Hiện, Model Name, không rò rỉ JSON) + Backup round-trip
     await page.click('#nav-settings');
     await page.waitForSelector('#ai-base-url-input');
+    const settingsHasClient = await page.evaluate(() => /\bclient\b|học viên/i.test(document.querySelector('#settings-view')?.textContent || ''));
+    assert.equal(settingsHasClient, false, 'Tab Cài đặt không được còn nhãn Client / Học viên');
     await page.evaluate(() => {
       const set = (id, v) => {
         const el = document.querySelector(id);
@@ -314,6 +413,7 @@ async function run() {
       await window.SoGym.importBackup(JSON.parse(rawJson));
       return {
         ex: window.SoGym.state.exercises.length,
+        taggedEx: window.SoGym.state.exercises.filter((e) => Array.isArray(e.movements) && e.movements.length > 0).length,
         foods: window.SoGym.state.foods.length,
         ses: window.SoGym.state.sessions.length,
         origSes: b.data.sessions.length,
@@ -322,9 +422,10 @@ async function run() {
     });
     assert.equal(rt.ses, rt.origSes);
     assert.equal(rt.leakedKey, false, 'API key tuyệt đối không được xuất vào file JSON sao lưu');
-    assert.ok(rt.ex >= 270 && rt.foods >= 310, `Thư viện mở rộng phải >= 270 bài & >= 310 món, thực tế ${rt.ex} / ${rt.foods}`);
+    assert.ok(rt.ex >= 355 && rt.foods >= 310, `Thư viện mở rộng phải >= 355 bài & >= 310 món, thực tế ${rt.ex} / ${rt.foods}`);
+    assert.equal(rt.taggedEx, rt.ex, `100% bài tập phải có thẻ chuyển động, thực tế ${rt.taggedEx}/${rt.ex}`);
     await checkNoOverflow(page, 'settings');
-    console.log(`✓ Cài đặt & Backup v2.4: ${rt.ex} bài tập (gồm Smith), ${rt.foods} món ăn, 3 ô OpenAI API OK`);
+    console.log(`✓ Cài đặt & Backup v2.5: ${rt.ex} bài tập (100% gắn chuyển động), ${rt.foods} món ăn, 3 ô OpenAI API OK`);
 
     // 5b. Kiểm thử chế độ ONLINE chuẩn OpenAI-compatible (/chat/completions, Bearer auth, text & image_url base64, lỗi 401/404/429)
     let interceptActive = true;

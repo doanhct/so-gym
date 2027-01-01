@@ -185,7 +185,7 @@ export function defaultSettings() {
     increment: 2.5,
     unit: 'kg',
     mealPresets: DEFAULT_MEAL_PRESETS.map((p) => ({ ...p, items: p.items.map((it) => ({ ...it })) })),
-    hfiSeeded: 3,
+    hfiSeeded: 4,
     lastBackupAt: null,
   };
 }

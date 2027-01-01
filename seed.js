@@ -5,8 +5,9 @@
 import { toISODate, addDays, parseISODate, parseRepRange, round } from './logic.js';
 import { HFI_EXERCISES, HFI_FOODS } from './data_hfi.js';
 import { EXTRA_EXERCISES, EXTRA_FOODS, DEFAULT_MEAL_PRESETS } from './data_extended.js';
+import { EXTRA_EXERCISES_V25, enrichExercise } from './movements_data.js';
 
-export const SAMPLE_EXERCISES = [...HFI_EXERCISES, ...EXTRA_EXERCISES];
+export const SAMPLE_EXERCISES = [...HFI_EXERCISES, ...EXTRA_EXERCISES, ...EXTRA_EXERCISES_V25].map(enrichExercise);
 export const SAMPLE_FOODS = [...HFI_FOODS, ...EXTRA_FOODS];
 export { DEFAULT_MEAL_PRESETS };
 

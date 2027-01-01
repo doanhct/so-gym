@@ -20,8 +20,10 @@ import {
   openRawCookedSwapSheet,
   openMacroFillerSheet,
 } from './nutrition_tools.js';
+import { MOVEMENTS_BY_MUSCLE, enrichExercise } from './movements_data.js';
+import { openExerciseDetailSheet, openQuickSwapSheet, rankByQuery } from './exercise_ui.js';
 
-const APP_VERSION = '2.4.0';
+const APP_VERSION = '2.5.0';
 
 /* ========================================================================
    Tiện ích
@@ -123,9 +125,10 @@ function sortCaches() {
 }
 
 async function refreshCache() {
-  const [exercises, templates, foods, sessions, weights] = await Promise.all([
+  const [rawExercises, templates, foods, sessions, weights] = await Promise.all([
     db.getAll('exercises'), db.getAll('templates'), db.getAll('foods'), db.getAll('sessions'), db.getAll('weights'),
   ]);
+  const exercises = rawExercises.map(enrichExercise);
   Object.assign(state, { exercises, templates, foods, sessions, weights });
   sortCaches();
 }
@@ -139,7 +142,7 @@ function persistSettings() {
 }
 
 /* ========================================================================
-   Toast, sheet
+   Toast, sheet (hỗ trợ visualViewport chống giật bàn phím ảo iOS)
    ======================================================================== */
 
 let toastTimer = null;
@@ -153,16 +156,47 @@ function toast(msg, type = '') {
 
 const sheet = {
   onClose: null,
-  open({ title, body, onMount, onClose }) {
+  _vvSync: null,
+  _bindViewport() {
+    const root = $('#sheet-root');
+    const sync = () => {
+      const vv = window.visualViewport;
+      if (vv) {
+        root.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
+        root.style.setProperty('--vvt', `${Math.round(vv.offsetTop)}px`);
+      } else {
+        root.style.removeProperty('--vvh');
+        root.style.removeProperty('--vvt');
+      }
+    };
+    this._unbindViewport();
+    this._vvSync = sync;
+    sync();
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', sync);
+      window.visualViewport.addEventListener('scroll', sync);
+    }
+  },
+  _unbindViewport() {
+    if (this._vvSync && window.visualViewport) {
+      window.visualViewport.removeEventListener('resize', this._vvSync);
+      window.visualViewport.removeEventListener('scroll', this._vvSync);
+    }
+    this._vvSync = null;
+  },
+  open({ title, body, tall = false, flexBody = false, onMount, onClose }) {
     const root = $('#sheet-root');
     $('#sheet-title').textContent = title;
     const old = $('#sheet-body');
     const fresh = old.cloneNode(false);
+    fresh.className = `sheet-body${flexBody ? ' sheet-flex-body' : ''}`;
     fresh.innerHTML = body;
     old.replaceWith(fresh);
     this.onClose = onClose || null;
+    root.classList.toggle('tall', Boolean(tall));
     root.hidden = false;
     document.body.classList.add('sheet-open');
+    this._bindViewport();
     requestAnimationFrame(() => root.classList.add('open'));
     onMount?.(fresh);
     return fresh;
@@ -172,11 +206,13 @@ const sheet = {
     if (root.hidden) return;
     root.classList.remove('open');
     document.body.classList.remove('sheet-open');
+    this._unbindViewport();
     const cb = this.onClose;
     this.onClose = null;
     setTimeout(() => {
       if (!root.classList.contains('open')) {
         root.hidden = true;
+        root.classList.remove('tall');
         $('#sheet-body').innerHTML = '';
       }
     }, 280);
@@ -257,18 +293,55 @@ const rest = {
   lastSec: null,
   idleTimer: null,
   init() {
-    try {
-      const saved = JSON.parse(localStorage.getItem(REST_KEY) || 'null');
-      if (saved && saved.endAt > Date.now()) {
-        this.endAt = saved.endAt;
-        this.total = saved.total;
-        this.setState('running');
-        this.loop();
-      }
-    } catch { /* bỏ qua */ }
+    this.sync();
     this.updateVisibility();
   },
-  persist() { localStorage.setItem(REST_KEY, JSON.stringify({ endAt: this.endAt, total: this.total })); },
+  persist() {
+    try {
+      localStorage.setItem(REST_KEY, JSON.stringify({ endTimestamp: this.endAt, endAt: this.endAt, total: this.total }));
+    } catch { /* bỏ qua */ }
+  },
+  readSaved() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(REST_KEY) || 'null');
+      if (!saved) return null;
+      const endTimestamp = Number(saved.endTimestamp || saved.endAt || 0);
+      const total = Number(saved.total || 0);
+      return endTimestamp > 0 && total > 0 ? { endTimestamp, total } : null;
+    } catch {
+      return null;
+    }
+  },
+  /** Đồng bộ tức thì theo mốc tuyệt đối endTimestamp - Date.now() (chống đóng băng khi iOS đưa app xuống nền). */
+  sync() {
+    const saved = this.readSaved();
+    if (this.state !== 'running') {
+      if (!saved) return;
+      this.endAt = saved.endTimestamp;
+      this.total = saved.total;
+      if (this.endAt > Date.now()) {
+        this.setState('running');
+        this.loop();
+      } else {
+        this.finish((Date.now() - this.endAt) / 1000);
+      }
+      return;
+    }
+    if (saved && saved.endTimestamp > 0) {
+      this.endAt = saved.endTimestamp;
+      this.total = saved.total;
+    }
+    this.tick();
+    if (this.state === 'running' && !document.hidden && !this.iv) {
+      this.loop();
+    }
+  },
+  pauseInterval() {
+    if (this.iv) {
+      clearInterval(this.iv);
+      this.iv = null;
+    }
+  },
   start(sec) {
     sec = L.clamp(Math.round(L.num(sec)) || state.settings.restDefault, 5, 3600);
     audio.unlock();
@@ -296,13 +369,14 @@ const rest = {
     this.tick();
   },
   stop() {
-    clearInterval(this.iv);
+    this.pauseInterval();
     clearTimeout(this.idleTimer);
     localStorage.removeItem(REST_KEY);
+    this.endAt = 0;
     this.setState('idle');
   },
   loop() {
-    clearInterval(this.iv);
+    this.pauseInterval();
     this.iv = setInterval(() => this.tick(), 250);
     this.tick();
   },
@@ -316,29 +390,38 @@ const rest = {
     const s = Math.ceil(left);
     if (s <= 3 && s !== this.lastSec && state.settings.sound && !document.hidden) audio.tick();
     this.lastSec = s;
-    $('#rd-time').textContent = L.fmtClock(left);
-    $('#rd-sub').textContent = `Nghỉ ${L.fmtClock(this.total)}`;
-    $('#rd-bar').style.width = `${L.clamp((1 - left / this.total) * 100, 0, 100)}%`;
+    const tEl = $('#rd-time');
+    const subEl = $('#rd-sub');
+    const barEl = $('#rd-bar');
+    if (tEl) tEl.textContent = L.fmtClock(left);
+    if (subEl) subEl.textContent = `Nghỉ ${L.fmtClock(this.total)}`;
+    if (barEl) barEl.style.width = `${L.clamp((1 - left / this.total) * 100, 0, 100)}%`;
   },
   finish(overdueSec = 0) {
-    clearInterval(this.iv);
+    this.pauseInterval();
     localStorage.removeItem(REST_KEY);
+    this.endAt = 0;
     this.setState('finished');
-    $('#rd-time').textContent = '0:00';
-    $('#rd-sub').textContent = 'Hết giờ nghỉ — vào set tiếp!';
-    $('#rd-bar').style.width = '100%';
-    if (overdueSec < 15) {
+    const tEl = $('#rd-time');
+    const subEl = $('#rd-sub');
+    const barEl = $('#rd-bar');
+    if (tEl) tEl.textContent = '0:00';
+    if (subEl) subEl.textContent = 'Hết giờ nghỉ — vào set tiếp!';
+    if (barEl) barEl.style.width = '100%';
+    if (overdueSec < 25) {
       if (state.settings.sound) audio.done();
       if (state.settings.vibrate && navigator.vibrate) navigator.vibrate([250, 120, 250, 120, 400]);
     }
+    clearTimeout(this.idleTimer);
     this.idleTimer = setTimeout(() => {
       if (this.state === 'finished') this.setState('idle');
     }, 6000);
   },
   setState(s) {
     this.state = s;
-    $('#rest-dock').dataset.state = s;
-    if (s === 'idle') $('#rd-bar').style.width = '0%';
+    const dock = $('#rest-dock');
+    if (dock) dock.dataset.state = s;
+    if (s === 'idle' && $('#rd-bar')) $('#rd-bar').style.width = '0%';
     this.updateVisibility();
   },
   updateVisibility() {
@@ -513,7 +596,8 @@ function exerciseCardHtml(en, ei, s) {
 
   return `<article class="card ex-card" data-ei="${ei}" id="ex-card-${ei}">
     <header class="ex-head">
-      <div class="ex-title"><h3>${esc(en.name)}</h3><p>${esc(meta)}</p></div>
+      <div class="ex-title" data-action="view-exercise-detail" data-id="${esc(en.exerciseId)}" style="cursor:pointer"><h3>${esc(en.name)}</h3><p>${esc(meta)}</p></div>
+      <button type="button" class="ex-head-swap" data-action="swap-exercise" data-ei="${ei}" id="btn-swap-ex-${ei}" aria-label="Đổi bài tập nhanh">${icon('swap', 'sm')}<span>Đổi</span></button>
       <span class="ex-count ${done === en.sets.length && done > 0 ? 'full' : ''}">${done}/${en.sets.length}</span>
       <button type="button" class="icon-btn plain" data-action="exercise-menu" data-ei="${ei}" aria-label="Tùy chọn bài tập">${icon('more')}</button>
     </header>
@@ -808,19 +892,7 @@ function openExerciseMenu(el) {
           return;
         }
         if (a === 'swap') {
-          openExercisePicker({
-            title: 'Đổi sang bài tập',
-            onBack: () => openExerciseMenu(el),
-            onPick: (ex) => {
-              en.exerciseId = ex.id;
-              en.name = ex.name;
-              en.target = { ...(en.target || {}), rest: ex.rest || en.target?.rest };
-              en.sets.forEach((x) => { if (!x.done) { x.weight = null; x.reps = null; x.rpe = null; } });
-              sheet.close();
-              saveSession();
-              renderWorkout();
-            },
-          });
+          openQuickSwapForEntry(ei);
           return;
         }
         if (a === 'remove') {
@@ -834,6 +906,57 @@ function openExerciseMenu(el) {
         }
       });
     },
+  });
+}
+
+function openDetailForExercise(ex, { onBack = null, allowEdit = false } = {}) {
+  if (!ex) return;
+  openExerciseDetailSheet({
+    sheet,
+    exercise: ex,
+    allExercises: state.exercises,
+    sessions: state.sessions,
+    onBack,
+    onEdit: allowEdit ? (e) => openExerciseEditor(e) : null,
+  });
+}
+
+function swapExerciseInSession(ei, newEx) {
+  const s = state.w.session;
+  const en = s?.entries?.[ei];
+  if (!en || !newEx) return;
+  const oldName = en.name;
+  en.exerciseId = newEx.id;
+  en.name = newEx.name;
+  en.target = { ...(en.target || {}), rest: newEx.rest || en.target?.rest || state.settings.restDefault };
+  // Chỉ reset các set chưa hoàn thành để hiển thị placeholder lịch sử bài mới; giữ nguyên set đã tập & các bài khác.
+  en.sets.forEach((x) => {
+    if (!x.done) {
+      x.weight = null;
+      x.reps = null;
+      x.rpe = null;
+    }
+  });
+  sheet.close();
+  saveSession();
+  renderWorkout();
+  $(`#ex-card-${ei}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  toast(`Đã đổi "${oldName}" → "${newEx.name}"`, 'success');
+}
+
+function openQuickSwapForEntry(ei) {
+  const s = state.w.session;
+  const en = s?.entries?.[ei];
+  if (!en) return;
+  openQuickSwapSheet({
+    sheet,
+    entry: en,
+    entryIndex: ei,
+    session: s,
+    allExercises: state.exercises,
+    sessions: state.sessions,
+    onSwap: (newEx) => swapExerciseInSession(ei, newEx),
+    onViewDetail: (ex, backFn) => openDetailForExercise(ex, { onBack: backFn }),
   });
 }
 
@@ -980,10 +1103,63 @@ function readExerciseForm(body) {
   };
 }
 
-function exerciseListHtml(q, withEdit = false, muscleFilter = '') {
-  const nq = norm(q);
-  const list = state.exercises.filter((e) => (!muscleFilter || e.muscle === muscleFilter) && (!nq || norm(e.name).includes(nq) || norm(e.muscle).includes(nq)));
+function movementPillsHtml(muscle, activeMv = '') {
+  if (!muscle) return '';
+  const inMuscle = state.exercises.filter((e) => e.muscle === muscle);
+  const preset = MOVEMENTS_BY_MUSCLE[muscle] || [];
+  const discovered = [...new Set(inMuscle.flatMap((e) => e.movements || []))];
+  const ordered = [...new Set([...preset, ...discovered])].filter((mv) =>
+    inMuscle.some((e) => (e.movements || []).includes(mv)),
+  );
+  if (!ordered.length) return '';
+  const counts = new Map(ordered.map((mv) => [mv, inMuscle.filter((e) => (e.movements || []).includes(mv)).length]));
+  return `<div class="mv-pills" id="mv-pills">
+    <button type="button" class="chip ${!activeMv ? 'active' : ''}" data-sa="mv" data-mv="">Tất cả chuyển động (${inMuscle.length})</button>
+    ${ordered.map((mv) => `<button type="button" class="chip ${activeMv === mv ? 'active' : ''}" data-sa="mv" data-mv="${esc(mv)}">${esc(mv)} (${counts.get(mv)})</button>`).join('')}
+  </div>`;
+}
+
+function exerciseRowHtml(e, mode) {
+  const mv = (e.movements && e.movements[0]) || '';
+  const sub = `${mv ? `${esc(mv)} · ` : ''}Nghỉ ${e.rest || 90}s${e.beginner ? ' · NB' : ''}`;
+  if (mode === 'library') {
+    return `<div class="ex-lib-row">
+      <button type="button" class="list-item" data-sa="detail" data-id="${esc(e.id)}"><div class="nm"><strong>${esc(e.name)}</strong><small>${sub}</small></div>${icon('chev-right', 'sm')}</button>
+      <button type="button" class="icon-btn plain" data-sa="edit" data-id="${esc(e.id)}" aria-label="Sửa ${esc(e.name)}">${icon('edit', 'sm')}</button>
+    </div>`;
+  }
+  return `<div class="ex-lib-row">
+    <button type="button" class="list-item" data-sa="pick" data-id="${esc(e.id)}"><div class="nm"><strong>${esc(e.name)}</strong><small>${sub}</small></div>${icon('plus', 'sm')}</button>
+    <button type="button" class="icon-btn plain" data-sa="detail" data-id="${esc(e.id)}" aria-label="Chi tiết ${esc(e.name)}">${icon('list', 'sm')}</button>
+  </div>`;
+}
+
+function exerciseListHtml(q, opts = {}) {
+  const mode = typeof opts === 'boolean' ? (opts ? 'library' : 'pick') : (opts.mode || 'pick');
+  const muscleFilter = typeof opts === 'object' ? (opts.muscleFilter || '') : '';
+  const movementFilter = typeof opts === 'object' ? (opts.movementFilter || '') : '';
+
+  const base = state.exercises.filter((e) => {
+    if (muscleFilter && e.muscle !== muscleFilter) return false;
+    if (movementFilter && !(e.movements || []).includes(movementFilter)) return false;
+    return true;
+  });
+
+  const nq = norm(q).trim();
+  const list = nq
+    ? rankByQuery(base, nq, (e) => e.name, (e) => `${e.muscle} ${(e.movements || []).join(' ')}`)
+    : base;
+
   if (!list.length) return `<div class="list-empty">Không tìm thấy bài tập phù hợp.</div>`;
+
+  // Khi đang tìm kiếm, giữ thứ tự khớp chính xác / bắt đầu bằng từ khoá ở trên cùng (không xáo trộn theo nhóm)
+  if (nq || muscleFilter) {
+    const label = muscleFilter
+      ? `${muscleFilter}${movementFilter ? ` · ${movementFilter}` : ''} (${list.length})`
+      : `Kết quả phù hợp (${list.length})`;
+    return `<div class="list-group">${esc(label)}</div>${list.map((e) => exerciseRowHtml(e, mode)).join('')}`;
+  }
+
   const groups = new Map();
   for (const e of list) {
     const g = e.muscle || 'Khác';
@@ -992,31 +1168,41 @@ function exerciseListHtml(q, withEdit = false, muscleFilter = '') {
   }
   return [...groups.entries()]
     .sort((a, b) => a[0].localeCompare(b[0], 'vi'))
-    .map(([g, items]) => `<div class="list-group">${esc(g)} (${items.length})</div>${items
-      .map((e) => `<button type="button" class="list-item" data-sa="${withEdit ? 'edit' : 'pick'}" data-id="${e.id}"><div class="nm"><strong>${esc(e.name)}</strong><small>Nghỉ ${e.rest || 90}s${e.beginner ? ' · Phù hợp Tân binh (NB)' : ''}</small></div>${icon(withEdit ? 'edit' : 'plus', 'sm')}</button>`)
-      .join('')}`)
+    .map(([g, items]) => `<div class="list-group">${esc(g)} (${items.length})</div>${items.map((e) => exerciseRowHtml(e, mode)).join('')}`)
     .join('');
 }
 
 function openExercisePicker({ title = 'Chọn bài tập', onPick, onBack }) {
   let muscle = '';
+  let movement = '';
   const muscles = [...new Set(state.exercises.map((e) => e.muscle).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi'));
   sheet.open({
     title,
-    body: `${onBack ? `<button type="button" class="btn sm ghost" data-sa="back" style="margin-bottom:10px">${icon('chev-left', 'sm')} Quay lại</button>` : ''}
-      <div class="search">
-        <div class="search-box">${icon('search')}<input class="input" type="search" id="ex-search" placeholder="Tìm trong ${state.exercises.length} bài tập HFI…" autocomplete="off" enterkeyhint="search"></div>
+    tall: true,
+    flexBody: true,
+    body: `<div class="search">
+        ${onBack ? `<button type="button" class="btn sm ghost" data-sa="back" style="margin-bottom:8px">${icon('chev-left', 'sm')} Quay lại</button>` : ''}
+        <div class="search-box">${icon('search')}<input class="input" type="search" id="ex-search" placeholder="Tìm trong ${state.exercises.length} bài tập hoặc tên chuyển động…" autocomplete="off" enterkeyhint="search"></div>
         <div class="cat-pills">
-          <button type="button" class="chip active" data-sa="cat" data-cat="">Tất cả</button>
+          <button type="button" class="chip active" data-sa="cat" data-cat="">Tất cả (${state.exercises.length})</button>
           ${muscles.map((m) => `<button type="button" class="chip" data-sa="cat" data-cat="${esc(m)}">${esc(m)}</button>`).join('')}
         </div>
+        <div id="ex-mv-wrap"></div>
       </div>
-      <div class="list" id="ex-list">${exerciseListHtml('', false, '')}</div>
-      <details class="card" style="margin-top:16px"><summary>${icon('plus')} Tạo bài tập mới ${icon('chev-down', 'chev')}</summary>
-        ${exerciseFormHtml()}<button type="button" class="btn primary block" style="margin-top:12px" data-sa="create">Tạo &amp; chọn</button></details>`,
+      <div class="list sheet-scroll-list" id="ex-list">${exerciseListHtml('', { mode: 'pick' })}</div>
+      <div class="sheet-flex-foot">
+        <details class="card" style="margin:0"><summary>${icon('plus')} Tạo bài tập mới ${icon('chev-down', 'chev')}</summary>
+          ${exerciseFormHtml()}<button type="button" class="btn primary block" style="margin-top:12px" data-sa="create">Tạo &amp; chọn</button></details>
+      </div>`,
     onMount(body) {
       const search = body.querySelector('#ex-search');
-      const refresh = () => { body.querySelector('#ex-list').innerHTML = exerciseListHtml(search.value, false, muscle); };
+      const listEl = body.querySelector('#ex-list');
+      const mvWrap = body.querySelector('#ex-mv-wrap');
+      const refresh = () => {
+        mvWrap.innerHTML = movementPillsHtml(muscle, movement);
+        listEl.innerHTML = exerciseListHtml(search.value, { mode: 'pick', muscleFilter: muscle, movementFilter: movement });
+        listEl.scrollTop = 0;
+      };
       search.addEventListener('input', refresh);
       body.addEventListener('click', async (e) => {
         const b = e.target.closest('[data-sa]');
@@ -1024,15 +1210,22 @@ function openExercisePicker({ title = 'Chọn bài tập', onPick, onBack }) {
         if (b.dataset.sa === 'back') onBack?.();
         else if (b.dataset.sa === 'cat') {
           muscle = b.dataset.cat;
+          movement = '';
           body.querySelectorAll('[data-sa="cat"]').forEach((c) => c.classList.toggle('active', c === b));
+          refresh();
+        } else if (b.dataset.sa === 'mv') {
+          movement = b.dataset.mv;
           refresh();
         } else if (b.dataset.sa === 'pick') {
           const ex = exById(b.dataset.id);
           if (ex) onPick(ex);
+        } else if (b.dataset.sa === 'detail') {
+          const ex = exById(b.dataset.id);
+          if (ex) openDetailForExercise(ex, { onBack: () => openExercisePicker({ title, onPick, onBack }) });
         } else if (b.dataset.sa === 'create') {
           const data = readExerciseForm(body);
           if (!data) return;
-          const ex = { id: uid('ex'), ...data, custom: true };
+          const ex = enrichExercise({ id: uid('ex'), ...data, custom: true });
           await db.put('exercises', ex);
           state.exercises.push(ex);
           sortCaches();
@@ -1199,24 +1392,38 @@ function openTemplateEditor(draft, isNew) {
   show();
 }
 
-function openExerciseLibrary() {
-  let muscle = '';
+function openExerciseLibrary(initial = {}) {
+  let muscle = initial.muscle || '';
+  let movement = initial.movement || '';
+  let query = initial.query || '';
   const muscles = [...new Set(state.exercises.map((e) => e.muscle).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi'));
   sheet.open({
     title: `Thư viện bài tập (${state.exercises.length})`,
-    body: `<button type="button" class="btn sm ghost" data-sa="back" style="margin-bottom:10px">${icon('chev-left', 'sm')} Quay lại</button>
-      <div class="search">
-        <div class="search-box">${icon('search')}<input class="input" type="search" id="lib-search" placeholder="Tìm bài tập…" autocomplete="off"></div>
+    tall: true,
+    flexBody: true,
+    body: `<div class="search">
+        <button type="button" class="btn sm ghost" data-sa="back" style="margin-bottom:8px">${icon('chev-left', 'sm')} Quay lại</button>
+        <div class="search-box">${icon('search')}<input class="input" type="search" id="lib-search" value="${esc(query)}" placeholder="Tìm bài tập hoặc chuyển động (vd: Abduction, Đẩy dốc)…" autocomplete="off" enterkeyhint="search"></div>
         <div class="cat-pills">
-          <button type="button" class="chip active" data-sa="cat" data-cat="">Tất cả</button>
-          ${muscles.map((m) => `<button type="button" class="chip" data-sa="cat" data-cat="${esc(m)}">${esc(m)}</button>`).join('')}
+          <button type="button" class="chip ${!muscle ? 'active' : ''}" data-sa="cat" data-cat="">Tất cả (${state.exercises.length})</button>
+          ${muscles.map((m) => `<button type="button" class="chip ${muscle === m ? 'active' : ''}" data-sa="cat" data-cat="${esc(m)}">${esc(m)}</button>`).join('')}
         </div>
+        <div id="lib-mv-wrap">${movementPillsHtml(muscle, movement)}</div>
       </div>
-      <div class="list" id="lib-list">${exerciseListHtml('', true, '')}</div>
-      <button type="button" class="btn primary block" style="margin-top:14px" data-sa="new">${icon('plus')} Bài tập mới</button>`,
+      <div class="list sheet-scroll-list" id="lib-list">${exerciseListHtml(query, { mode: 'library', muscleFilter: muscle, movementFilter: movement })}</div>
+      <div class="sheet-flex-foot">
+        <button type="button" class="btn primary block" data-sa="new" id="btn-new-exercise">${icon('plus')} Bài tập mới</button>
+      </div>`,
     onMount(body) {
       const inp = body.querySelector('#lib-search');
-      const refresh = () => { body.querySelector('#lib-list').innerHTML = exerciseListHtml(inp.value, true, muscle); };
+      const listEl = body.querySelector('#lib-list');
+      const mvWrap = body.querySelector('#lib-mv-wrap');
+      const refresh = () => {
+        query = inp.value;
+        mvWrap.innerHTML = movementPillsHtml(muscle, movement);
+        listEl.innerHTML = exerciseListHtml(query, { mode: 'library', muscleFilter: muscle, movementFilter: movement });
+        listEl.scrollTop = 0;
+      };
       inp.addEventListener('input', refresh);
       body.addEventListener('click', (e) => {
         const b = e.target.closest('[data-sa]');
@@ -1224,8 +1431,20 @@ function openExerciseLibrary() {
         if (b.dataset.sa === 'back') openTemplateManager();
         else if (b.dataset.sa === 'cat') {
           muscle = b.dataset.cat;
+          movement = '';
           body.querySelectorAll('[data-sa="cat"]').forEach((c) => c.classList.toggle('active', c === b));
           refresh();
+        } else if (b.dataset.sa === 'mv') {
+          movement = b.dataset.mv;
+          refresh();
+        } else if (b.dataset.sa === 'detail') {
+          const ex = exById(b.dataset.id);
+          if (ex) {
+            openDetailForExercise(ex, {
+              allowEdit: true,
+              onBack: () => openExerciseLibrary({ muscle, movement, query }),
+            });
+          }
         } else if (b.dataset.sa === 'edit') openExerciseEditor(exById(b.dataset.id));
         else if (b.dataset.sa === 'new') openExerciseEditor(null);
       });
@@ -1248,7 +1467,9 @@ function openExerciseEditor(ex) {
         else if (b.dataset.sa === 'save') {
           const data = readExerciseForm(body);
           if (!data) return;
-          const rec = ex ? { ...ex, ...data } : { id: uid('ex'), ...data, custom: true };
+          const base = ex ? { ...ex, ...data } : { id: uid('ex'), ...data, custom: true };
+          delete base.movements; // Tính lại chuyển động nếu đổi tên hoặc nhóm cơ
+          const rec = enrichExercise(base);
           await db.put('exercises', rec);
           const i = state.exercises.findIndex((x) => x.id === rec.id);
           if (i === -1) state.exercises.push(rec);
@@ -1436,12 +1657,13 @@ function applyClinical(el) {
 }
 
 function foodListHtml(q, cat) {
-  const nq = norm(q);
-  const list = state.foods.filter((f) => {
+  const nq = norm(q).trim();
+  const inCat = state.foods.filter((f) => {
     if (cat === '__mine') return !!f.custom;
     if (cat && f.cat !== cat) return false;
-    return !nq || norm(f.name).includes(nq) || norm(f.cat || '').includes(nq);
+    return true;
   });
+  const list = nq ? rankByQuery(inCat, nq, (f) => f.name, (f) => f.cat || '') : inCat;
   if (!list.length) {
     return `<div class="list-empty">${q ? `Không có "${esc(q)}".` : 'Chưa có thực phẩm trong nhóm này.'} Hãy tạo thực phẩm mới bên dưới.</div>`;
   }
@@ -1457,6 +1679,8 @@ function openFoodPicker(mealId = defaultMeal()) {
   const cats = ['Tinh bột', 'Giàu đạm', 'Chất béo tốt', 'Rau củ', 'Trái cây', 'Bổ sung (Supp)', 'Món ăn ngoài / Vặt'];
   sheet.open({
     title: `Thêm vào ${mealLabel(mealId).toLowerCase()}`,
+    tall: true,
+    flexBody: true,
     body: `<div class="search">
         <div class="search-box">${icon('search')}<input class="input" type="search" id="food-search" placeholder="Tìm trong ${state.foods.length} món HFI: ức gà, cơm, phở…" autocomplete="off" enterkeyhint="search"></div>
         <div class="cat-pills">
@@ -1465,11 +1689,17 @@ function openFoodPicker(mealId = defaultMeal()) {
           <button type="button" class="chip" data-sa="cat" data-cat="__mine">Của tôi</button>
         </div>
       </div>
-      <div class="list" id="food-list">${foodListHtml('', '')}</div>
-      <button type="button" class="btn block" style="margin-top:14px" data-sa="new" id="btn-new-food">${icon('plus')} Tạo thực phẩm mới</button>`,
+      <div class="list sheet-scroll-list" id="food-list">${foodListHtml('', '')}</div>
+      <div class="sheet-flex-foot">
+        <button type="button" class="btn block" data-sa="new" id="btn-new-food">${icon('plus')} Tạo thực phẩm mới</button>
+      </div>`,
     onMount(body) {
       const search = body.querySelector('#food-search');
-      const refresh = () => { body.querySelector('#food-list').innerHTML = foodListHtml(search.value, cat); };
+      const listEl = body.querySelector('#food-list');
+      const refresh = () => {
+        listEl.innerHTML = foodListHtml(search.value, cat);
+        listEl.scrollTop = 0;
+      };
       search.addEventListener('input', refresh);
       body.addEventListener('click', (e) => {
         const b = e.target.closest('[data-sa]');
@@ -1752,7 +1982,7 @@ function renderProgress() {
 
   const pHeadBtns = `<button type="button" class="ai-btn-pill" data-action="open-ai-coach" id="btn-ai-coach-p" aria-label="Mở AI Coach">${icon('sparkle', 'sm')}<span>AI Coach</span></button>`;
   $('#progress-view').innerHTML = `
-    ${pageHead('Nhật ký Client &amp; Kỷ lục', 'Tiến bộ', pHeadBtns)}
+    ${pageHead('Nhật ký cơ thể &amp; Kỷ lục', 'Tiến bộ', pHeadBtns)}
     <div class="kpi-strip">
       <div class="kpi-cell"><span class="k">Buổi tuần này</span><span class="v">${cur.sessions}</span><span class="d">Tuần trước ${prev.sessions}</span></div>
       <div class="kpi-cell"><span class="k">Volume tuần</span><span class="v">${fmt(cur.volume / 1000, 1)}<small>tấn</small></span><span class="d ${volDelta === null ? '' : volDelta >= 0 ? 'good' : 'bad'}">${volDelta === null ? '—' : `${volDelta >= 0 ? '+' : ''}${volDelta}%`}</span></div>
@@ -1940,7 +2170,7 @@ function renderSettings() {
       <h3 class="card-title" id="h-profile">Hồ sơ cá nhân &amp; Sinh trắc</h3>
       <div class="stack">
         <div class="form-grid">
-          <label class="field"><span>Họ tên / Học viên</span><input data-set="profile.name" value="${esc(p.name || '')}" placeholder="vd: Duy Anh" autocomplete="off"></label>
+          <label class="field"><span>Tên của bạn</span><input data-set="profile.name" value="${esc(p.name || '')}" placeholder="vd: Duy Anh" autocomplete="off"></label>
           <label class="field"><span>Công việc</span><input data-set="profile.job" value="${esc(p.job || '')}" placeholder="NVVP" autocomplete="off"></label>
         </div>
         <div class="field"><span>Giới tính</span>${segHtml('set-sex', [['male', 'Nam'], ['female', 'Nữ']], p.sex)}</div>
@@ -2214,11 +2444,18 @@ async function loadSampleData() {
   await refreshCache();
 }
 
-/** Tự động nâng cấp kho bài tập (279 bài gồm máy Smith), thực phẩm (317 món), bữa ăn ruột & lịch PT mà không mất lịch sử. */
+/** Tự động nâng cấp kho bài tập (358 bài gắn thẻ chuyển động giải phẫu), thực phẩm (324 món), bữa ăn ruột & lịch PT mà không mất lịch sử. */
 async function upgradeV1LibraryIfNeeded() {
-  if (state.settings.hfiSeeded >= 3 && state.exercises.length >= 250 && state.foods.length >= 300) return;
-  const exNames = new Set(state.exercises.map((e) => e.name.toLowerCase()));
-  const newEx = SAMPLE_EXERCISES.filter((e) => !exNames.has(e.name.toLowerCase()));
+  const allTagged = state.exercises.every((e) => Array.isArray(e.movements) && e.movements.length > 0);
+  if (state.settings.hfiSeeded >= 4 && state.exercises.length >= 350 && state.foods.length >= 310 && allTagged) return;
+
+  // Gắn thẻ chuyển động giải phẫu cho toàn bộ bài tập hiện có (kể cả bài tự tạo của người dùng)
+  const rawEx = await db.getAll('exercises');
+  const toTag = rawEx.filter((e) => !Array.isArray(e.movements) || !e.movements.length).map(enrichExercise);
+  if (toTag.length) await db.bulkPut('exercises', toTag);
+
+  const exNames = new Set(rawEx.map((e) => e.name.toLowerCase()));
+  const newEx = SAMPLE_EXERCISES.filter((e) => !exNames.has(e.name.toLowerCase())).map(enrichExercise);
   if (newEx.length) await db.bulkPut('exercises', newEx);
 
   const foodNames = new Set(state.foods.map((f) => f.name.toLowerCase()));
@@ -2233,13 +2470,13 @@ async function upgradeV1LibraryIfNeeded() {
     state.settings.mealPresets = DEFAULT_MEAL_PRESETS.map((p) => ({ ...p, items: p.items.map((it) => ({ ...it })) }));
   }
 
-  state.settings.hfiSeeded = 3;
+  state.settings.hfiSeeded = 4;
   persistSettings();
   await refreshCache();
 }
 
 async function clearHistory() {
-  if (!confirm('Xoá toàn bộ lịch sử buổi tập, nhật ký ăn uống và check-in cơ thể?\nLịch tập mẫu, 167 bài tập và 189 thực phẩm HFI vẫn được giữ.\n\nKhông thể hoàn tác!')) return;
+  if (!confirm(`Xoá toàn bộ lịch sử buổi tập, nhật ký ăn uống và check-in cơ thể?\nLịch tập mẫu, ${state.exercises.length} bài tập và ${state.foods.length} thực phẩm vẫn được giữ.\n\nKhông thể hoàn tác!`)) return;
   await db.clearStores(HISTORY_STORES);
   state.w.session = null;
   await refreshCache();
@@ -2322,6 +2559,11 @@ const actions = {
   'add-set': addSet,
   'delete-set': deleteSet,
   'apply-suggest': applySuggest,
+  'swap-exercise': (el) => openQuickSwapForEntry(Number(el.dataset.ei)),
+  'view-exercise-detail': (el) => {
+    const ex = exById(el.dataset.id);
+    if (ex) openDetailForExercise(ex);
+  },
   'exercise-menu': openExerciseMenu,
   'session-menu': openSessionMenu,
   'add-exercise': openAddExercise,
@@ -2542,8 +2784,21 @@ function bindEvents() {
 
   window.addEventListener('hashchange', route);
 
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { saveSession.flush(); return; }
+  let savedScrollY = 0;
+  let resumeTimer = null;
+  let lastSwCheckAt = 0;
+
+  const onAppResume = () => {
+    if (document.hidden) return;
+    // Tắt tạm transition/animation trong 120ms lúc quay lại từ nền iOS để không nháy / giật 1 nhịp
+    document.documentElement.classList.add('is-resuming');
+    clearTimeout(resumeTimer);
+    resumeTimer = setTimeout(() => document.documentElement.classList.remove('is-resuming'), 120);
+
+    // Đồng bộ lại đồng hồ nghỉ từ endTimestamp tuyệt đối (không bao giờ đóng băng / lệch giờ)
+    rest.sync();
+
+    // Chỉ re-render nếu thực sự qua ngày mới; giữ nguyên cây DOM & biểu đồ SVG nếu cùng ngày
     const nowDay = L.toISODate();
     if (nowDay !== state.today) {
       const old = state.today;
@@ -2551,13 +2806,41 @@ function bindEvents() {
       if (state.w.date === old) state.w.date = nowDay;
       if (state.n.date === old) state.n.date = nowDay;
       renderTab(state.tab);
+    } else if (!sheet.isOpen && savedScrollY > 20 && window.scrollY === 0) {
+      // Khôi phục vị trí cuộn nếu WebKit tự reset khi khôi phục từ background
+      window.scrollTo(0, savedScrollY);
     }
-    rest.tick();
-    state.swReg?.update().catch(() => {});
+
+    // Kiểm tra cập nhật SW có giãn cách (tối đa 1 lần / 60s) để tránh giật khi chuyển app liên tục
+    const now = Date.now();
+    if (now - lastSwCheckAt > 60000) {
+      lastSwCheckAt = now;
+      state.swReg?.update().catch(() => {});
+    }
+  };
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      savedScrollY = window.scrollY;
+      rest.pauseInterval();
+      saveSession.flush();
+      return;
+    }
+    onAppResume();
   });
-  window.addEventListener('pagehide', () => saveSession.flush());
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) onAppResume();
+    else rest.sync();
+  });
+  window.addEventListener('focus', () => rest.sync());
+  window.addEventListener('pagehide', () => {
+    savedScrollY = window.scrollY;
+    rest.pauseInterval();
+    saveSession.flush();
+  });
 
   setInterval(() => {
+    if (document.hidden) return;
     const s = state.w.session;
     const el = $('#session-time');
     if (state.tab === 'workout' && s && !s.finishedAt && el) el.innerHTML = durationHtml(Date.now() - s.startedAt);
@@ -2625,6 +2908,6 @@ async function init() {
   document.documentElement.dataset.ready = '1';
 }
 
-window.SoGym = { state, db, L, buildBackupObject, importBackup, version: APP_VERSION };
+window.SoGym = { state, db, L, rest, buildBackupObject, importBackup, version: APP_VERSION };
 
 init();

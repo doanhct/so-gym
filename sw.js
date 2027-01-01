@@ -1,6 +1,6 @@
 // sw.js — Service Worker: cache toàn bộ tài nguyên tĩnh, chiến lược Cache-First.
 // Khi sửa bất kỳ file nào, hãy tăng VERSION để người dùng nhận bản mới.
-const VERSION = 'v2.6.0';
+const VERSION = 'v2.7.0';
 const CACHE = `so-gym-${VERSION}`;
 
 // Đường dẫn tương đối → chạy đúng cả ở gốc domain lẫn thư mục con GitHub Pages (/ten-repo/).
@@ -15,7 +15,9 @@ const ASSETS = [
   './data_hfi.js',
   './data_extended.js',
   './movements_data.js',
+  './duyanh_import.js',
   './workoutTemplates.js',
+  './workout_calendar_ui.js',
   './micronutrientMapper.js',
   './exercise_ui.js',
   './tools_ui.js',

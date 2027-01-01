@@ -91,14 +91,63 @@ async function run() {
         tplCount: window.SoGym.state.templates.length,
       };
     });
-    assert.ok(swInfo.active && swInfo.cachedCount >= 26, `SW phải cache >= 26 file, thực tế ${swInfo.cachedCount}`);
-    assert.ok(swInfo.cacheNames.some((n) => n.includes('v2.6.0')), `Cache phải là v2.6.0, thực tế ${swInfo.cacheNames.join(', ')}`);
+    assert.ok(swInfo.active && swInfo.cachedCount >= 28, `SW phải cache >= 28 file, thực tế ${swInfo.cachedCount}`);
+    assert.ok(swInfo.cacheNames.some((n) => n.includes('v2.7.0')), `Cache phải là v2.7.0, thực tế ${swInfo.cacheNames.join(', ')}`);
     assert.equal(swInfo.tplCount, 6, `Lịch mặc định chỉ còn PPL 6 buổi, thực tế ${swInfo.tplCount}`);
-    console.log(`✓ Service Worker v2.6.0 active (${swInfo.cachedCount} tài nguyên), lịch mặc định PPL ${swInfo.tplCount} buổi OK`);
+    console.log(`✓ Service Worker v2.7.0 active (${swInfo.cachedCount} tài nguyên), lịch mặc định PPL ${swInfo.tplCount} buổi OK`);
 
     await page.reload({ waitUntil: 'networkidle0' });
     await page.waitForFunction(() => document.documentElement.dataset.ready === '1');
     assert.ok(await page.evaluate(() => !!navigator.serviceWorker.controller));
+
+    // 1b. Kiểm tra import 20 buổi 4 tuần Gym Duy Anh + Lịch chọn ngày (Workout Calendar Picker) nhảy thẳng vào B6-LEG DAY Tuần 4
+    const duyAnhCheck = await page.evaluate(() => {
+      const ses = window.SoGym.state.sessions;
+      const w4b6 = ses.find((s) => s.id === 'ses_duyanh_w4_d6');
+      const hasElliptical = ses.some((s) => s.entries.some((e) => /elliptical|trượt tuyết/i.test(e.name)));
+      return { total: ses.length, w4b6Date: w4b6?.date || null, w4b6Name: w4b6?.name || '', hasElliptical };
+    });
+    assert.equal(duyAnhCheck.total, 20, `Phải có 20 buổi lịch sử 4 tuần Gym Duy Anh, thực tế ${duyAnhCheck.total}`);
+    assert.equal(duyAnhCheck.hasElliptical, false, 'Không được còn Elliptical trong lịch sử đã import');
+    assert.ok(duyAnhCheck.w4b6Date, 'Phải có buổi B6-LEG DAY Tuần 4');
+
+    await page.click('#btn-workout-calendar');
+    await page.waitForSelector('#workout-cal-grid');
+    await new Promise((r) => setTimeout(r, 240));
+    // Nếu buổi cuối Tuần 4 nằm ở tháng trước (vd 26/12 khi hôm nay 01/01), bấm tháng trước để thấy chấm xanh
+    const hasW4Btn = await page.evaluate((d) => !!document.querySelector(`#workout-cal-grid [data-date="${d}"]`), duyAnhCheck.w4b6Date);
+    if (!hasW4Btn) {
+      await page.click('#btn-wcal-prev');
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    const wcalMetrics = await page.evaluate((d) => ({
+      doneCells: document.querySelectorAll('#workout-cal-grid .wcal-cell.done').length,
+      offCells: document.querySelectorAll('#workout-cal-grid .wcal-cell.off').length,
+      targetCellDone: !!document.querySelector(`#workout-cal-grid .wcal-cell.done[data-date="${d}"]`),
+    }), duyAnhCheck.w4b6Date);
+    assert.ok(wcalMetrics.doneCells >= 15, `Lịch tháng phải đánh dấu xanh các buổi đã tập, thực tế ${wcalMetrics.doneCells}`);
+    assert.ok(wcalMetrics.offCells >= 3, `Lịch tháng phải đánh dấu ngày nghỉ Off, thực tế ${wcalMetrics.offCells}`);
+    assert.equal(wcalMetrics.targetCellDone, true, 'Ngày B6-LEG DAY Tuần 4 phải được đánh dấu đã hoàn thành');
+    await page.screenshot({ path: path.join(OUT, 'v27-01-workout-calendar.png') });
+    await checkNoOverflow(page, 'workout-calendar');
+
+    // Bấm thẳng vào ngày B6-LEG DAY Tuần 4 -> mở đúng buổi tập & ghi chú khởi động
+    await page.click(`#workout-cal-grid [data-date="${duyAnhCheck.w4b6Date}"]`);
+    await page.waitForSelector('.session-warmup-note');
+    await new Promise((r) => setTimeout(r, 240));
+    const jumpedSession = await page.evaluate(() => ({
+      title: document.querySelector('.session-head h3')?.textContent?.trim() || '',
+      warmup: document.querySelector('.session-warmup-note')?.textContent?.trim() || '',
+    }));
+    assert.ok(jumpedSession.title.includes('B6-LEG DAY'), `Phải mở đúng B6-LEG DAY, thực tế: ${jumpedSession.title}`);
+    assert.ok(jumpedSession.warmup.includes('Leg curl'), `Phải hiện ghi chú khởi động, thực tế: ${jumpedSession.warmup}`);
+    await page.screenshot({ path: path.join(OUT, 'v27-02-imported-session.png') });
+    await checkNoOverflow(page, 'imported-session');
+
+    // Quay về Hôm nay để chạy tiếp các bước kiểm thử v2.6
+    await page.click('#btn-go-today');
+    await new Promise((r) => setTimeout(r, 200));
+    console.log(`✓ Import 4 tuần Gym Duy Anh (20 buổi, 0 Elliptical) & Lịch chọn ngày Tab Tập luyện nhảy thẳng vào "${jumpedSession.title}" OK`);
 
     // 2. Kho 40 Giáo án mẫu: 2 khu vực, 2 thanh lọc ngang giữ scrollLeft, Maximalist note, xem trước & Thêm thành lịch mới
     await page.click('#btn-manage-templates');

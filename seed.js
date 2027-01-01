@@ -6,8 +6,9 @@ import { toISODate, addDays, parseISODate, parseRepRange, round } from './logic.
 import { HFI_EXERCISES, HFI_FOODS } from './data_hfi.js';
 import { EXTRA_EXERCISES, EXTRA_FOODS, DEFAULT_MEAL_PRESETS } from './data_extended.js';
 import { EXTRA_EXERCISES_V25, enrichExercise } from './movements_data.js';
+import { DUYANH_EXTRA_EXERCISES, buildDuyAnhSessions } from './duyanh_import.js';
 
-export const SAMPLE_EXERCISES = [...HFI_EXERCISES, ...EXTRA_EXERCISES, ...EXTRA_EXERCISES_V25].map(enrichExercise);
+export const SAMPLE_EXERCISES = [...HFI_EXERCISES, ...EXTRA_EXERCISES, ...EXTRA_EXERCISES_V25, ...DUYANH_EXTRA_EXERCISES].map(enrichExercise);
 export const SAMPLE_FOODS = [...HFI_FOODS, ...EXTRA_FOODS];
 export { DEFAULT_MEAL_PRESETS };
 
@@ -251,7 +252,7 @@ export function buildSampleData(today = toISODate()) {
     exercises: SAMPLE_EXERCISES.map((e) => ({ ...e })),
     templates: SAMPLE_TEMPLATES.map((t, i) => ({ ...t, order: i, exercises: t.exercises.map((x) => ({ ...x })) })),
     foods: SAMPLE_FOODS.map((f) => ({ ...f })),
-    sessions: buildSessions(today, rng),
+    sessions: buildDuyAnhSessions(today),
     weights: buildWeights(today, rng),
     foodLogs: buildFoodLogs(today),
   };

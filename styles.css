@@ -2813,6 +2813,155 @@ body.rest-visible .rest-dock { display: block; opacity: 1; transform: translateX
 }
 .cal-log-row b { color: var(--text); flex: none; font-variant-numeric: tabular-nums; }
 
+/* ==========================================================================
+   V2.7: LỊCH CHỌN NGÀY TẬP LUYỆN (WORKOUT CALENDAR PICKER) & GHI CHÚ KHỞI ĐỘNG
+   ========================================================================== */
+
+.week-cal-btn {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background-color 0.15s, border-color 0.15s, transform 0.1s;
+}
+.week-cal-btn:active { transform: scale(0.97); background: var(--surface-2); border-color: var(--line-2); }
+.week-cal-btn .icon { color: var(--accent-bright); flex: none; }
+
+.session-warmup-note {
+  margin: 8px 0 2px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.wcal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.wcal-cell {
+  min-height: 52px;
+  padding: 4px 2px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: var(--surface);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  transition: transform 0.1s, border-color 0.15s, background-color 0.15s;
+}
+.wcal-cell:active { transform: scale(0.94); }
+.wcal-cell.empty { background: transparent; pointer-events: none; }
+.wcal-dn { font-size: 13.5px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.wcal-tag {
+  font-size: 9.5px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  color: var(--text-3);
+  line-height: 1.1;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wcal-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: transparent;
+}
+.wcal-cell.done {
+  background: rgba(16, 185, 129, 0.11);
+  border-color: rgba(16, 185, 129, 0.34);
+}
+.wcal-cell.done .wcal-tag { color: #6ee7b7; }
+.wcal-cell.done .wcal-dot { background: var(--ok); }
+
+.wcal-cell.partial {
+  background: rgba(245, 158, 11, 0.1);
+  border-color: rgba(245, 158, 11, 0.34);
+}
+.wcal-cell.partial .wcal-tag { color: #fcd34d; }
+.wcal-cell.partial .wcal-dot { background: var(--warn); }
+
+.wcal-cell.off {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-3);
+}
+.wcal-cell.off .wcal-tag { color: var(--text-3); opacity: 0.65; }
+
+.wcal-cell.today {
+  border-color: rgba(59, 130, 246, 0.65);
+  box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.35);
+}
+.wcal-cell.selected {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #09090b;
+}
+.wcal-cell.selected .wcal-tag { color: #27272a; opacity: 1; }
+.wcal-cell.selected.done .wcal-dot { background: #047857; }
+.wcal-cell.selected.partial .wcal-dot { background: #b45309; }
+
+.wcal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 14px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--text-3);
+}
+.wcal-legend > span { display: inline-flex; align-items: center; gap: 5px; }
+.wcal-leg-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.wcal-leg-dot.done { background: var(--ok); }
+.wcal-leg-dot.partial { background: var(--warn); }
+.wcal-leg-dot.planned { background: var(--surface-3); border: 1px solid var(--line-2); }
+.wcal-leg-dot.off { background: transparent; border: 1px dashed var(--text-3); }
+
+.wcal-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r);
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+.wcal-summary span { display: block; font-size: 11px; color: var(--text-3); }
+.wcal-summary strong { display: block; font-size: 15px; color: var(--text); margin-top: 2px; }
+
+.wcal-recent-list {
+  border-radius: var(--r);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  padding: 0 10px;
+}
+
 @media (max-width: 360px) {
   main { padding-left: calc(12px + var(--sal)); padding-right: calc(12px + var(--sar)); }
   .page-title { font-size: 24px; }

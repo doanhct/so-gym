@@ -41,8 +41,10 @@ import {
 } from './nutrition_tools.js';
 import { MOVEMENTS_BY_MUSCLE, enrichExercise } from './movements_data.js';
 import { openExerciseDetailSheet, openQuickSwapSheet, rankByQuery, ensurePillVisible } from './exercise_ui.js';
+import { DUYANH_IMPORT_VERSION, DUYANH_EXTRA_EXERCISES, buildDuyAnhSessions } from './duyanh_import.js';
+import { openWorkoutCalendarSheet } from './workout_calendar_ui.js';
 
-const APP_VERSION = '2.6.0';
+const APP_VERSION = '2.7.0';
 
 /* ========================================================================
    Tiện ích
@@ -500,7 +502,10 @@ function renderWorkout() {
     ${pageHead(esc(L.fmtDateLong(date)), 'Tập luyện', headBtns)}
     <div class="week-nav">
       <button type="button" class="icon-btn plain" data-action="week-shift" data-delta="-7" id="btn-week-prev" aria-label="Tuần trước">${icon('chev-left')}</button>
-      <span class="range">Tuần ${L.fmtDateShort(ws)} – ${L.fmtDateShort(L.addDays(ws, 6))}</span>
+      <button type="button" class="week-cal-btn" data-action="open-workout-calendar" id="btn-workout-calendar" aria-label="Mở lịch chọn ngày theo tháng">
+        ${icon('calendar', 'sm')}
+        <span>Tuần ${L.fmtDateShort(ws)} – ${L.fmtDateShort(L.addDays(ws, 6))}</span>
+      </button>
       ${date !== state.today ? `<button type="button" class="chip today-btn" data-action="go-today" id="btn-go-today">Hôm nay</button>` : ''}
       <button type="button" class="icon-btn plain" data-action="week-shift" data-delta="7" id="btn-week-next" aria-label="Tuần sau">${icon('chev-right')}</button>
     </div>
@@ -584,6 +589,7 @@ function sessionHtml(s) {
         </div>
         <button type="button" class="icon-btn" data-action="session-menu" id="btn-session-menu" aria-label="Tùy chọn buổi tập">${icon('more')}</button>
       </div>
+      ${s.notes ? `<div class="session-warmup-note">${esc(s.notes)}</div>` : ''}
       <div class="stat-row" id="session-stats">${sessionStatsHtml(s)}</div>
     </div>
     ${cards}
@@ -2832,6 +2838,7 @@ async function loadSampleData() {
   const keepBackup = state.settings.lastBackupAt;
   state.settings = defaultSettings();
   state.settings.lastBackupAt = keepBackup;
+  state.settings.duyAnhImported = DUYANH_IMPORT_VERSION;
   persistSettings();
   state.calc = null;
   state.w.pick = {};
@@ -2839,31 +2846,62 @@ async function loadSampleData() {
   await refreshCache();
 }
 
-/** Tự động nâng cấp kho bài tập (358 bài gắn thẻ chuyển động giải phẫu), thực phẩm (324 món), bữa ăn ruột & lịch PT mà không mất lịch sử. */
+/** Tự động nâng cấp kho bài tập (359 bài gắn chuyển động), thực phẩm (324 món) & import an toàn lịch sử 4 tuần Gym Duy Anh mà không mất dữ liệu cũ. */
 async function upgradeV1LibraryIfNeeded() {
+  let changed = false;
   const allTagged = state.exercises.every((e) => Array.isArray(e.movements) && e.movements.length > 0);
-  if (state.settings.hfiSeeded >= 4 && state.exercises.length >= 350 && state.foods.length >= 310 && allTagged) return;
+  const needsLib = !(state.settings.hfiSeeded >= 4 && state.exercises.length >= 359 && state.foods.length >= 310 && allTagged);
 
-  // Gắn thẻ chuyển động giải phẫu cho toàn bộ bài tập hiện có (kể cả bài tự tạo của người dùng)
-  const rawEx = await db.getAll('exercises');
-  const toTag = rawEx.filter((e) => !Array.isArray(e.movements) || !e.movements.length).map(enrichExercise);
-  if (toTag.length) await db.bulkPut('exercises', toTag);
+  if (needsLib) {
+    const rawEx = await db.getAll('exercises');
+    const toTag = rawEx.filter((e) => !Array.isArray(e.movements) || !e.movements.length).map(enrichExercise);
+    if (toTag.length) await db.bulkPut('exercises', toTag);
 
-  const exNames = new Set(rawEx.map((e) => e.name.toLowerCase()));
-  const newEx = SAMPLE_EXERCISES.filter((e) => !exNames.has(e.name.toLowerCase())).map(enrichExercise);
-  if (newEx.length) await db.bulkPut('exercises', newEx);
+    const exIds = new Set(rawEx.map((e) => e.id));
+    const exNames = new Set(rawEx.map((e) => e.name.toLowerCase()));
+    const newEx = [...SAMPLE_EXERCISES, ...DUYANH_EXTRA_EXERCISES]
+      .filter((e) => !exIds.has(e.id) && !exNames.has(e.name.toLowerCase()))
+      .map(enrichExercise);
+    if (newEx.length) await db.bulkPut('exercises', newEx);
 
-  const foodNames = new Set(state.foods.map((f) => f.name.toLowerCase()));
-  const newFoods = SAMPLE_FOODS.filter((f) => !foodNames.has(f.name.toLowerCase()));
-  if (newFoods.length) await db.bulkPut('foods', newFoods);
+    const foodNames = new Set(state.foods.map((f) => f.name.toLowerCase()));
+    const newFoods = SAMPLE_FOODS.filter((f) => !foodNames.has(f.name.toLowerCase()));
+    if (newFoods.length) await db.bulkPut('foods', newFoods);
 
-  if (!Array.isArray(state.settings.mealPresets) || !state.settings.mealPresets.length) {
-    state.settings.mealPresets = DEFAULT_MEAL_PRESETS.map((p) => ({ ...p, items: p.items.map((it) => ({ ...it })) }));
+    if (!Array.isArray(state.settings.mealPresets) || !state.settings.mealPresets.length) {
+      state.settings.mealPresets = DEFAULT_MEAL_PRESETS.map((p) => ({ ...p, items: p.items.map((it) => ({ ...it })) }));
+    }
+
+    state.settings.hfiSeeded = 4;
+    changed = true;
   }
 
-  state.settings.hfiSeeded = 4;
-  persistSettings();
-  await refreshCache();
+  // Import lịch sử tập 4 tuần từ "Gym Duy Anh.xlsx" 1 lần duy nhất (bảo toàn 100% buổi tập thật người dùng đã tự ghi)
+  if ((state.settings.duyAnhImported || 0) < DUYANH_IMPORT_VERSION) {
+    const imported = buildDuyAnhSessions(state.today);
+    const existing = await db.getAll('sessions');
+    const byDate = new Map(existing.map((s) => [s.date, s]));
+    const toPut = [];
+    for (const ses of imported) {
+      const prev = byDate.get(ses.date);
+      if (prev && !String(prev.id || '').startsWith('ses_sample_') && !String(prev.id || '').startsWith('ses_duyanh_')) {
+        // Giữ nguyên buổi thật người dùng đã tự ghi vào ngày này
+        continue;
+      }
+      if (prev && String(prev.id || '').startsWith('ses_sample_')) {
+        await db.delete('sessions', prev.id);
+      }
+      toPut.push(ses);
+    }
+    if (toPut.length) await db.bulkPut('sessions', toPut);
+    state.settings.duyAnhImported = DUYANH_IMPORT_VERSION;
+    changed = true;
+  }
+
+  if (changed) {
+    persistSettings();
+    await refreshCache();
+  }
 }
 
 async function clearHistory() {
@@ -2934,6 +2972,17 @@ const actions = {
   'pick-date': (el) => { state.w.date = el.dataset.date; state.w.expanded.clear(); renderWorkout(); },
   'week-shift': (el) => { state.w.date = L.addDays(state.w.date, Number(el.dataset.delta)); state.w.expanded.clear(); renderWorkout(); },
   'go-today': () => { state.w.date = state.today; renderWorkout(); },
+  'open-workout-calendar': () =>
+    openWorkoutCalendarSheet({
+      sheet,
+      state,
+      onPickDate: (pickedDate) => {
+        state.w.date = pickedDate;
+        state.w.expanded.clear();
+        renderWorkout();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      },
+    }),
   'start-session': startSession,
   'toggle-done': toggleDone,
   'set-feel': setFeel,

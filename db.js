@@ -189,6 +189,7 @@ export function defaultSettings() {
     mealPresets: DEFAULT_MEAL_PRESETS.map((p) => ({ ...p, items: p.items.map((it) => ({ ...it })) })),
     dailySupps: {},
     hfiSeeded: 4,
+    duyAnhImported: 0,
     lastBackupAt: null,
   };
 }

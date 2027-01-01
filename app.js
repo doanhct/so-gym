@@ -8,12 +8,31 @@ import { buildSampleData, SAMPLE_EXERCISES, SAMPLE_FOODS, SAMPLE_TEMPLATES } fro
 import { lineChart, barChart, ringChart } from './charts.js';
 import { renderCalculatorSubtab, renderExchangeSubtab, openRpeRmSheet } from './tools_ui.js';
 import {
-  renderAiSettingsCard,
-  handleAiSettingsAction,
-  handleAiFieldAutoSave,
-  openAiCoachSheet,
-  openFoodPhotoSheet,
+  openOfflineAdvisorSheet,
+  renderPostWorkoutReviewHtml,
+  openMicronutrientSuggestSheet,
 } from './ai_ui.js';
+import { buildPostWorkoutReview, buildCycleReview } from './ai_coach.js';
+import {
+  WORKOUT_PROGRAMS,
+  WORKOUT_PROGRAM_COUNT,
+  TEMPLATE_GOAL_FILTERS,
+  TEMPLATE_FREQ_FILTERS,
+  MAXIMALIST_NOTE,
+  buildTemplatesFromProgram,
+} from './workoutTemplates.js';
+import {
+  MICRONUTRIENTS,
+  SUPPLEMENT_TICKS,
+  calculateDailyMicronutrients,
+  analyzeDietaryDiversity,
+} from './micronutrientMapper.js';
+import {
+  openMealPhotoSheet,
+  openPhotoViewerSheet,
+  openMealCalendarSheet,
+  getPhotoUrl,
+} from './meal_photos_ui.js';
 import { getRawCookedMeta, DEFAULT_MEAL_PRESETS } from './data_extended.js';
 import {
   openMealPresetsSheet,
@@ -23,7 +42,7 @@ import {
 import { MOVEMENTS_BY_MUSCLE, enrichExercise } from './movements_data.js';
 import { openExerciseDetailSheet, openQuickSwapSheet, rankByQuery, ensurePillVisible } from './exercise_ui.js';
 
-const APP_VERSION = '2.5.1';
+const APP_VERSION = '2.6.0';
 
 /* ========================================================================
    Tiện ích
@@ -463,9 +482,20 @@ function renderWorkout() {
   state.w.session = session;
   const ws = L.startOfWeek(date);
   const headBtns = `
-    <button type="button" class="ai-btn-pill" data-action="open-ai-coach" id="btn-ai-coach" aria-label="Mở AI Coach">${icon('sparkle', 'sm')}<span>AI Coach</span></button>
+    <button type="button" class="ai-btn-pill" data-action="open-ai-coach" id="btn-ai-coach" aria-label="Mở Phân tích và Lời khuyên">${icon('sparkle', 'sm')}<span>Phân tích</span></button>
     <button type="button" class="icon-btn" data-action="open-rpe-calc" id="btn-rpe-calc" aria-label="Tính REP theo RPE và %1RM">${icon('calc')}</button>
-    <button type="button" class="icon-btn" data-action="manage-templates" id="btn-manage-templates" aria-label="Quản lý lịch tập và thư viện bài tập">${icon('calendar')}</button>`;
+    <button type="button" class="icon-btn" data-action="manage-templates" id="btn-manage-templates" aria-label="Kho 40 giáo án, lịch tập và thư viện bài tập">${icon('calendar')}</button>`;
+  const cycle = buildCycleReview(state, []);
+  const cycleBanner =
+    cycle && cycle.cycleReady && !session
+      ? `<button type="button" class="cycle-ready-banner" data-action="open-cycle-review" id="btn-cycle-banner">
+          <div>
+            <strong>${cycle.completedFullRotation ? 'Đã xong 1 vòng lịch tập!' : 'Tổng kết chu kỳ 7 ngày đã sẵn sàng'}</strong>
+            <small>${cycle.sessionsCount}/${cycle.targetSessions} buổi · Volume ${fmt(cycle.cycleVolume, 0)} kg · Bấm xem đánh giá &amp; đề xuất vòng sau</small>
+          </div>
+          ${icon('chev-right', 'sm')}
+        </button>`
+      : '';
   $('#workout-view').innerHTML = `
     ${pageHead(esc(L.fmtDateLong(date)), 'Tập luyện', headBtns)}
     <div class="week-nav">
@@ -475,6 +505,7 @@ function renderWorkout() {
       <button type="button" class="icon-btn plain" data-action="week-shift" data-delta="7" id="btn-week-next" aria-label="Tuần sau">${icon('chev-right')}</button>
     </div>
     <div class="week-strip">${weekStripHtml(ws, date)}</div>
+    ${cycleBanner}
     ${session ? sessionHtml(session) : planHtml(date)}`;
   rest.updateVisibility();
 }
@@ -1062,17 +1093,24 @@ async function finishSession() {
   rest.stop();
   renderWorkout();
   const fin = L.sessionStats(s);
-  const prs = newPRs(s);
+  const review = buildPostWorkoutReview(s, state.sessions, state.exercises);
+  const cycle = buildCycleReview(state, []);
   sheet.open({
     title: 'Tổng kết buổi tập',
-    body: `<div class="summary-hero"><span class="big-icon">${icon('check')}</span><h3>Hoàn thành!</h3><p class="muted">${esc(s.name)}</p></div>
-      <div class="stat-row">
-        <div class="stat"><span class="v">${fmt(fin.volume, 0)}<small>kg</small></span><span class="k">Tổng volume</span></div>
-        <div class="stat"><span class="v">${fin.setsDone}</span><span class="k">Set · ${fin.reps} reps</span></div>
-        <div class="stat"><span class="v">${durationHtml(fin.durationMs)}</span><span class="k">Thời lượng</span></div>
-      </div>
-      ${prs.length ? `<h4 class="sub-title">Kỷ lục mới (PR)</h4><ul class="rows">${prs.map((p) => `<li><span class="pr-badge">${icon('trophy')}</span><div class="nm"><strong>${esc(p.name)}</strong><small>${p.kind === 'weight' ? `Tạ cao nhất: trước ${fmt(p.prev, 2)} kg` : `1RM ước tính: trước ${fmt(p.prev)} kg`}</small></div><div class="vl">${p.kind === 'weight' ? `${fmt(p.maxWeight, 2)} kg × ${p.maxWeightReps}` : `${fmt(p.bestE1RM)} kg`}</div></li>`).join('')}</ul>` : `<p class="hint" style="text-align:center;margin-top:14px">Duy trì đều đặn — PR sẽ đến!</p>`}
-      <div class="sheet-actions"><button type="button" class="btn primary" data-action="close-sheet">Xong</button></div>`,
+    body: `<div class="summary-hero"><span class="big-icon">${icon('check')}</span><h3>Hoàn thành!</h3><p class="muted">${esc(s.name)} · ${durationHtml(fin.durationMs)}</p></div>
+      ${renderPostWorkoutReviewHtml(review)}
+      ${
+        cycle?.completedFullRotation
+          ? `<div class="cycle-complete-callout">
+              <strong>Chúc mừng! Bạn vừa hoàn thành trọn vẹn 1 vòng lịch tập.</strong>
+              <button type="button" class="btn sm" data-action="open-cycle-review">Xem Tổng kết chu kỳ →</button>
+            </div>`
+          : ''
+      }
+      <div class="sheet-actions" style="margin-top:14px">
+        <button type="button" class="btn" data-action="open-ai-coach">Phân tích hôm nay</button>
+        <button type="button" class="btn primary" data-action="close-sheet">Xong</button>
+      </div>`,
   });
 }
 
@@ -1269,47 +1307,225 @@ function openExercisePicker({ title = 'Chọn bài tập', onPick, onBack, initi
   });
 }
 
-async function applySchedulePreset(preset) {
-  const map = preset === 'pt4'
-    ? { tpl_pt_fb1: 1, tpl_pt_lower1: 2, tpl_pt_fb2: 4, tpl_pt_lower2: 5 }
-    : { tpl_push_a: 1, tpl_pull_a: 2, tpl_legs_a: 3, tpl_push_b: 4, tpl_pull_b: 5, tpl_legs_b: 6 };
-  for (const t of state.templates) {
-    if (t.id in map) t.weekday = map[t.id];
-    else if (t.id.startsWith('tpl_')) t.weekday = null;
-    await db.put('templates', t);
+async function applyWorkoutProgram(program, mode = 'replace') {
+  if (!program) return;
+  if (mode === 'replace') {
+    const hasCustom = state.templates.some((t) => !t.id.startsWith('tpl_'));
+    if (
+      hasCustom &&
+      !confirm(`Thay thế toàn bộ ${state.templates.length} buổi tập đang dùng bằng "${program.name}" (${program.daysPerWeek} buổi/tuần)?\nLịch sử tập đã lưu vẫn giữ nguyên 100%.`)
+    ) {
+      return;
+    }
+    await db.clear('templates');
+    const built = buildTemplatesFromProgram(program, { mode: 'replace', startOrder: 0, uidFn: uid });
+    await db.bulkPut('templates', built);
+  } else {
+    const built = buildTemplatesFromProgram(program, { mode: 'append', startOrder: state.templates.length, uidFn: uid });
+    await db.bulkPut('templates', built);
   }
-  sortCaches();
+  await refreshCache();
   state.w.pick = {};
   renderWorkout();
-  openTemplateManager();
-  toast(preset === 'pt4' ? 'Đã áp dụng lịch PT Nguyễn Công (4 buổi: T2, T3, T5, T6)' : 'Đã áp dụng lịch PPL 6 buổi (T2–T7)', 'success');
+  openTemplateManager({ initialTab: 'my' });
+  toast(
+    mode === 'replace'
+      ? `Đã áp dụng "${program.name}" (${program.daysPerWeek} buổi/tuần)`
+      : `Đã thêm ${program.days.length} buổi từ "${program.name}" vào lịch của bạn`,
+    'success',
+  );
 }
 
-function openTemplateManager() {
-  const items = state.templates
-    .map((t) => `<button type="button" class="list-item" data-sa="edit" data-id="${t.id}"><div class="nm"><strong>${esc(t.name)}</strong><small>${weekdayLabel(t.weekday)} · ${t.exercises.length} bài tập</small></div>${icon('chev-right', 'sm')}</button>`)
+function openProgramPreview(program, backState = {}) {
+  const isMax = program.goal === 'maximalist';
+  const daysHtml = program.days
+    .map(
+      (d, di) => `<div class="prog-day-card">
+        <div class="prog-day-head">
+          <strong>${di + 1}. ${esc(d.name)}</strong>
+          <span class="muted small">${d.weekday ? L.WEEKDAY_SHORT[d.weekday] : 'Linh hoạt'} · ${d.exercises.length} bài</span>
+        </div>
+        <ul class="prog-ex-list">
+          ${d.exercises
+            .map((te) => {
+              const ex = exById(te.exerciseId);
+              return `<li>
+                <span class="prog-ex-name">${esc(ex ? ex.name : te.exerciseId)}</span>
+                <span class="prog-ex-spec">${te.sets}×${esc(te.reps)} · RPE ${esc(te.rpe)} · ${esc(te.tempo)} · ${te.rest}s</span>
+              </li>`;
+            })
+            .join('')}
+        </ul>
+      </div>`,
+    )
     .join('');
+
   sheet.open({
-    title: 'Lịch tập & Thư viện HFI',
-    body: `<p class="hint">Chuyển nhanh giữa lịch <b>PPL 6 buổi</b> và lịch <b>PT Nguyễn Công 4 buổi</b> (Full Body / Thân dưới), hoặc tự chỉnh từng buổi.</p>
-      <div class="btn-row" style="margin:10px 0 6px">
-        <button type="button" class="btn sm" data-sa="preset-ppl">Lịch PPL 6 buổi</button>
-        <button type="button" class="btn sm" data-sa="preset-pt4">Lịch PT Nguyễn Công (4b)</button>
+    title: program.name,
+    body: `
+      <button type="button" class="chip" data-pp="back" style="margin-bottom:10px">← Quay lại Kho Giáo án</button>
+      <div class="prog-meta-card">
+        <div class="prog-badges">
+          <span class="ai-pill online">${program.daysPerWeek} buổi/tuần</span>
+          <span class="ai-pill offline">${esc(program.split)}</span>
+          <span class="ai-pill offline">~${program.estSetsPerWeek || 0} set/tuần</span>
+        </div>
+        <p class="small" style="margin:8px 0 0">${esc(program.summary)}</p>
+        ${isMax ? `<div class="max-note-box" style="margin-top:8px">${esc(MAXIMALIST_NOTE)}</div>` : ''}
       </div>
-      <div class="list" style="margin-top:6px">${items || '<div class="list-empty">Chưa có buổi tập mẫu.</div>'}</div>
-      <div class="stack" style="margin-top:16px">
-        <button type="button" class="btn primary block" data-sa="new" id="btn-new-template">${icon('plus')} Tạo buổi tập mới</button>
-        <button type="button" class="btn block" data-sa="library" id="btn-exercise-library">${icon('list')} Thư viện bài tập HFI (${state.exercises.length} bài)</button>
+      <div class="stack" style="margin-top:12px">${daysHtml}</div>
+      <div class="sheet-actions" style="margin-top:14px">
+        <button type="button" class="btn" data-pp="append" id="btn-prog-append">Thêm thành lịch mới</button>
+        <button type="button" class="btn primary" data-pp="replace" id="btn-prog-replace">Thay thế lịch đang dùng</button>
       </div>`,
     onMount(body) {
       body.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-pp]');
+        if (!b) return;
+        const a = b.dataset.pp;
+        if (a === 'back') openTemplateManager({ initialTab: 'hub', ...backState });
+        else if (a === 'replace') applyWorkoutProgram(program, 'replace');
+        else if (a === 'append') applyWorkoutProgram(program, 'append');
+      });
+    },
+  });
+}
+
+function openTemplateManager({ initialTab = 'my', goalFilter = 'all', freqFilter = 'all', goalScroll = 0, freqScroll = 0 } = {}) {
+  let activeTab = initialTab; // 'my' | 'hub'
+  let curGoal = goalFilter;
+  let curFreq = freqFilter;
+
+  const matchFreq = (days, f) => {
+    if (f === 'all') return true;
+    if (f === '2-3') return days <= 3;
+    return String(days) === f;
+  };
+
+  const renderMyTabHtml = () => {
+    const items = state.templates
+      .map(
+        (t) => `<button type="button" class="list-item" data-sa="edit" data-id="${t.id}">
+          <div class="nm"><strong>${esc(t.name)}</strong><small>${weekdayLabel(t.weekday)} · ${t.exercises.length} bài tập</small></div>
+          ${icon('chev-right', 'sm')}
+        </button>`,
+      )
+      .join('');
+    return `
+      <p class="hint" style="margin:0 0 10px">Bạn đang có <b>${state.templates.length} buổi tập</b> trong lịch hiện tại. Chạm để sửa, hoặc chuyển sang tab <b>Kho Giáo án (${WORKOUT_PROGRAM_COUNT})</b> để chọn lịch mới.</p>
+      <div class="list">${items || '<div class="list-empty">Chưa có buổi tập mẫu.</div>'}</div>
+      <div class="stack" style="margin-top:14px">
+        <button type="button" class="btn primary block" data-sa="new" id="btn-new-template">${icon('plus')} Tạo buổi tập mới</button>
+        <button type="button" class="btn block" data-sa="library" id="btn-exercise-library">${icon('list')} Thư viện bài tập HFI (${state.exercises.length} bài)</button>
+      </div>`;
+  };
+
+  const renderHubListHtml = () => {
+    const list = WORKOUT_PROGRAMS.filter(
+      (p) => (curGoal === 'all' || p.goal === curGoal) && matchFreq(p.daysPerWeek, curFreq),
+    );
+    const maxBanner =
+      curGoal === 'maximalist'
+        ? `<div class="max-note-box" id="maximalist-note">${esc(MAXIMALIST_NOTE)}</div>`
+        : '';
+    return `
+      ${maxBanner}
+      <p class="hint" style="margin:6px 0 8px">Hiển thị <b>${list.length}</b> / ${WORKOUT_PROGRAM_COUNT} giáo án chuẩn PT · Chạm để xem chi tiết &amp; áp dụng.</p>
+      <div class="stack" id="program-hub-list">
+        ${
+          list.length
+            ? list
+                .map(
+                  (p) => `<button type="button" class="prog-card" data-sa="preview-prog" data-pid="${esc(p.id)}">
+                    <div class="prog-card-top">
+                      <strong>${esc(p.name)}</strong>
+                      <span class="prog-days-pill">${p.daysPerWeek}b/tuần</span>
+                    </div>
+                    <div class="prog-card-sub">${esc(p.split)} · ~${p.estSetsPerWeek || 0} set/tuần</div>
+                    <p class="prog-card-desc">${esc(p.summary)}</p>
+                  </button>`,
+                )
+                .join('')
+            : '<div class="list-empty">Không có giáo án nào khớp bộ lọc này.</div>'
+        }
+      </div>`;
+  };
+
+  sheet.open({
+    title: 'Lịch tập & Kho Giáo án',
+    body: `
+      <div class="seg" style="margin-bottom:12px" role="tablist">
+        <button type="button" data-sa="tab" data-tab="my" id="tab-tpl-my" aria-pressed="${activeTab === 'my'}">Buổi tập của tôi (${state.templates.length})</button>
+        <button type="button" data-sa="tab" data-tab="hub" id="tab-tpl-hub" aria-pressed="${activeTab === 'hub'}">Kho Giáo án (${WORKOUT_PROGRAM_COUNT})</button>
+      </div>
+
+      <div id="tpl-my-panel" ${activeTab !== 'my' ? 'hidden' : ''}>
+        ${renderMyTabHtml()}
+      </div>
+
+      <div id="tpl-hub-panel" ${activeTab !== 'hub' ? 'hidden' : ''}>
+        <div class="cat-pills no-scrollbar" id="hub-goal-bar" style="margin-bottom:8px">
+          ${TEMPLATE_GOAL_FILTERS.map((g) => `<button type="button" class="chip ${curGoal === g.id ? 'active' : ''}" data-sa="goal" data-v="${g.id}">${esc(g.label)}</button>`).join('')}
+        </div>
+        <div class="cat-pills no-scrollbar" id="hub-freq-bar" style="margin-bottom:10px">
+          ${TEMPLATE_FREQ_FILTERS.map((f) => `<button type="button" class="chip ${curFreq === f.id ? 'active' : ''}" data-sa="freq" data-v="${f.id}">${esc(f.label)}</button>`).join('')}
+        </div>
+        <div id="hub-list-wrap">${renderHubListHtml()}</div>
+      </div>`,
+    onMount(body) {
+      const myPanel = body.querySelector('#tpl-my-panel');
+      const hubPanel = body.querySelector('#tpl-hub-panel');
+      const goalBar = body.querySelector('#hub-goal-bar');
+      const freqBar = body.querySelector('#hub-freq-bar');
+      const listWrap = body.querySelector('#hub-list-wrap');
+
+      if (goalBar && goalScroll) goalBar.scrollLeft = goalScroll;
+      if (freqBar && freqScroll) freqBar.scrollLeft = freqScroll;
+
+      body.addEventListener('click', (e) => {
         const b = e.target.closest('[data-sa]');
         if (!b) return;
-        if (b.dataset.sa === 'edit') openTemplateEditor(clone(tplById(b.dataset.id)), false);
-        else if (b.dataset.sa === 'new') openTemplateEditor({ id: uid('tpl'), name: '', weekday: null, order: state.templates.length, exercises: [] }, true);
-        else if (b.dataset.sa === 'library') openExerciseLibrary();
-        else if (b.dataset.sa === 'preset-ppl') applySchedulePreset('ppl');
-        else if (b.dataset.sa === 'preset-pt4') applySchedulePreset('pt4');
+        const a = b.dataset.sa;
+        if (a === 'tab') {
+          activeTab = b.dataset.tab;
+          body.querySelectorAll('[data-sa="tab"]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+          myPanel.hidden = activeTab !== 'my';
+          hubPanel.hidden = activeTab !== 'hub';
+        } else if (a === 'edit') {
+          openTemplateEditor(clone(tplById(b.dataset.id)), false);
+        } else if (a === 'new') {
+          openTemplateEditor({ id: uid('tpl'), name: '', weekday: null, order: state.templates.length, exercises: [] }, true);
+        } else if (a === 'library') {
+          openExerciseLibrary();
+        } else if (a === 'goal') {
+          const prevScroll = goalBar?.scrollLeft || 0;
+          curGoal = b.dataset.v;
+          goalBar?.querySelectorAll('[data-sa="goal"]').forEach((x) => x.classList.toggle('active', x.dataset.v === curGoal));
+          listWrap.innerHTML = renderHubListHtml();
+          if (goalBar) {
+            goalBar.scrollLeft = prevScroll;
+            ensurePillVisible(goalBar, b);
+          }
+        } else if (a === 'freq') {
+          const prevScroll = freqBar?.scrollLeft || 0;
+          curFreq = b.dataset.v;
+          freqBar?.querySelectorAll('[data-sa="freq"]').forEach((x) => x.classList.toggle('active', x.dataset.v === curFreq));
+          listWrap.innerHTML = renderHubListHtml();
+          if (freqBar) {
+            freqBar.scrollLeft = prevScroll;
+            ensurePillVisible(freqBar, b);
+          }
+        } else if (a === 'preview-prog') {
+          const prog = WORKOUT_PROGRAMS.find((p) => p.id === b.dataset.pid);
+          if (prog) {
+            openProgramPreview(prog, {
+              goalFilter: curGoal,
+              freqFilter: curFreq,
+              goalScroll: goalBar?.scrollLeft || 0,
+              freqScroll: freqBar?.scrollLeft || 0,
+            });
+          }
+        }
       });
     },
   });
@@ -1583,6 +1799,63 @@ function macroBar(label, val, target, unit, color) {
   </div>`;
 }
 
+function diversityAlertHtml(div) {
+  if (!div || !div.hasWarning) return '';
+  return `<section class="card diversity-card" id="diversity-alert-card" aria-label="Cảnh báo đa dạng thực đơn">
+    <div class="div-head">
+      <strong>Nhắc nhở đa dạng thực đơn (${div.daysTracked} ngày gần đây)</strong>
+      <span class="ai-pill warn">Đổi gió nhẹ</span>
+    </div>
+    <div class="stack" style="gap:8px;margin-top:8px">
+      ${div.alerts
+        .slice(0, 2)
+        .map(
+          (al) => `<div class="div-item sev-${al.severity}">
+            <strong>${esc(al.title)}</strong>
+            <p class="muted small" style="margin:3px 0 6px">${esc(al.detail)}</p>
+            <div class="div-swaps">${al.swaps.map((s) => `<span>• ${esc(s)}</span>`).join('')}</div>
+          </div>`,
+        )
+        .join('')}
+    </div>
+  </section>`;
+}
+
+function micronutrientsCardHtml(micros, suppTicks) {
+  if (!micros) return '';
+  return `<section class="card" id="micronutrients-card" aria-labelledby="h-micros">
+    <div class="micro-head">
+      <div>
+        <h3 class="card-title" id="h-micros" style="margin:0">Vi chất cốt lõi hôm nay</h3>
+        <span class="muted small">${micros.coveredCount} / ${MICRONUTRIENTS.length} đạt chuẩn · Chạm thanh để bù khớp Macro</span>
+      </div>
+      <button type="button" class="btn sm" data-action="open-micro-suggest" id="btn-micro-suggest">Gợi ý bù vi chất</button>
+    </div>
+
+    <div class="supp-tick-row" aria-label="Tick nhanh viên uống bổ sung">
+      <span class="muted small">Viên uống:</span>
+      ${SUPPLEMENT_TICKS.map(
+        (sp) => `<button type="button" class="chip ${suppTicks?.[sp.id] ? 'active supp-on' : ''}" data-action="toggle-supp" data-supp="${sp.id}" aria-pressed="${Boolean(suppTicks?.[sp.id])}">${suppTicks?.[sp.id] ? '✓ ' : '+ '}${esc(sp.label)}</button>`,
+      ).join('')}
+    </div>
+
+    <div class="micro-grid">
+      ${micros.items
+        .map(
+          (m) => `<button type="button" class="micro-item ${m.pct >= 100 ? 'done' : m.pct < 45 ? 'low' : ''}" data-action="open-micro-suggest" data-micro="${m.key}">
+            <div class="micro-top">
+              <strong>${esc(m.label)}</strong>
+              <span>${m.pct}%</span>
+            </div>
+            <div class="micro-bar"><i style="width:${Math.min(100, m.pct)}%"></i></div>
+            <small class="muted">${fmt(m.amount, m.unit === 'mcg' ? 1 : 0)} / ${m.rda} ${m.unit}</small>
+          </button>`,
+        )
+        .join('')}
+    </div>
+  </section>`;
+}
+
 async function renderNutrition() {
   const sub = state.n.subtab || 'log';
   if (!state.calc) state.calc = { ...state.settings.profile };
@@ -1590,13 +1863,35 @@ async function renderNutrition() {
   let body = '';
 
   if (sub === 'log') {
-    const logs = (await db.getAllByIndex('foodLogs', 'date', date)).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    const cutoff7 = L.addDays(date, -6);
+    const [logsRaw, dayPhotosRaw, allLogsRaw] = await Promise.all([
+      db.getAllByIndex('foodLogs', 'date', date),
+      db.getAllByIndex('mealPhotos', 'date', date),
+      db.getAll('foodLogs'),
+    ]);
     if (date !== state.n.date || state.n.subtab !== 'log') return;
+    const logs = logsRaw.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    const dayPhotos = dayPhotosRaw.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    const recentLogs = allLogsRaw.filter((l) => l.date && l.date >= cutoff7 && l.date <= date);
     state.n.logs = logs;
+    state.n.photos = dayPhotos;
+
     const tot = L.sumMacros(logs);
     const t = state.settings.targets;
     const remain = Math.round(t.kcal - tot.kcal);
     const fiberTarget = t.fiber || 28;
+    const suppTicks = state.settings.dailySupps?.[date] || {};
+    const micros = calculateDailyMicronutrients(logs, state.foods, suppTicks);
+    const diversity = analyzeDietaryDiversity(recentLogs, t);
+    state.n.micros = micros;
+
+    const orderedMeals = [
+      { id: 'breakfast', label: 'Bữa sáng' },
+      { id: 'lunch', label: 'Bữa trưa' },
+      { id: 'snack', label: 'Bữa phụ' },
+      { id: 'dinner', label: 'Bữa tối' },
+    ];
+
     body = `
       <div class="date-nav">
         <button type="button" class="icon-btn plain" data-action="n-day" data-delta="-1" id="btn-n-prev" aria-label="Ngày trước">${icon('chev-left')}</button>
@@ -1622,7 +1917,10 @@ async function renderNutrition() {
           </div>
         </div>
         <div class="photo-cta-bar">
-          <button type="button" class="btn block" data-action="open-photo-macro" id="btn-photo-macro">${icon('camera', 'sm')} Chụp / Chọn ảnh món ăn</button>
+          <div class="photo-cal-pair">
+            <button type="button" class="btn primary block" data-action="open-photo-macro" id="btn-photo-macro">${icon('camera', 'sm')} Chụp / Chọn ảnh</button>
+            <button type="button" class="btn block" data-action="open-meal-calendar" id="btn-meal-calendar">${icon('calendar', 'sm')} Lịch bữa ăn</button>
+          </div>
           <div class="nut-quick-grid">
             <button type="button" class="btn sm ghost" data-action="open-meal-presets" id="btn-meal-presets">${icon('list', 'sm')} Bữa ăn ruột</button>
             <button type="button" class="btn sm ghost" data-action="open-raw-cooked" id="btn-raw-cooked">${icon('swap', 'sm')} Đổi Sống–Chín</button>
@@ -1631,29 +1929,46 @@ async function renderNutrition() {
           </div>
         </div>
       </section>
-      ${MEALS.map((m) => mealCardHtml(m, logs.filter((l) => l.meal === m.id))).join('')}`;
+      ${diversityAlertHtml(diversity)}
+      ${orderedMeals.map((m) => mealCardHtml(m, logs.filter((l) => l.meal === m.id), dayPhotos.filter((p) => p.meal === m.id))).join('')}
+      ${micronutrientsCardHtml(micros, suppTicks)}`;
   } else if (sub === 'calc') {
     body = renderCalculatorSubtab(state);
   } else {
     body = renderExchangeSubtab(state);
   }
 
-  const nHeadBtns = `<button type="button" class="ai-btn-pill" data-action="open-ai-coach" id="btn-ai-coach-n" aria-label="Mở AI Coach">${icon('sparkle', 'sm')}<span>AI Coach</span></button>`;
+  const nHeadBtns = `<button type="button" class="ai-btn-pill" data-action="open-ai-coach" id="btn-ai-coach-n" aria-label="Mở Phân tích và Lời khuyên">${icon('sparkle', 'sm')}<span>Phân tích</span></button>`;
   $('#nutrition-view').innerHTML = `
     ${pageHead(sub === 'log' ? esc(`${dateLabel(date)} · ${L.fmtDateShort(date)}`) : sub === 'calc' ? 'Công thức HFI &amp; ĐH Y khoa PNT' : '13 bước · 258 thực phẩm PNT', 'Dinh dưỡng', nHeadBtns)}
     ${underlineTabsHtml('n-subtab', [['log', 'Nhật ký'], ['calc', 'Bảng tính HFI'], ['exchange', 'Quy đổi PNT']], sub)}
     ${body}`;
 }
 
-function mealCardHtml(meal, items) {
+function mealCardHtml(meal, items, photos = []) {
   const tot = L.sumMacros(items);
+  const photoRow = photos.length
+    ? `<div class="photo-thumb-strip">
+        ${photos
+          .map(
+            (ph) => `<button type="button" class="photo-thumb-mini" data-action="view-meal-photo" data-pid="${esc(ph.id)}" aria-label="Xem ảnh ${esc(ph.note || meal.label)}">
+              <img src="${getPhotoUrl(ph)}" alt="${esc(ph.note || meal.label)}" loading="lazy">
+              ${ph.note ? `<span>${esc(ph.note)}</span>` : ''}
+            </button>`,
+          )
+          .join('')}
+      </div>`
+    : '';
   return `<section class="card" aria-label="${meal.label}">
-    <div class="meal-head"><h3>${meal.label}</h3><span class="kc">${fmt(tot.kcal, 0)} kcal</span></div>
+    <div class="meal-head"><h3>${meal.label}</h3><span class="kc">${fmt(tot.kcal, 0)} kcal${photos.length ? ` · ${photos.length} ảnh` : ''}</span></div>
+    ${photoRow}
     ${items.length
       ? `<ul class="meal-list">${items.map((it) => `<li><button type="button" class="meal-item" data-action="edit-log" data-id="${it.id}">
           <div class="nm"><strong>${esc(it.name)}</strong><small>${fmt(it.grams, it.unit === 'serving' ? 1 : 0)} ${it.unit === 'serving' ? 'phần' : 'g'} · P ${fmt(it.p)} · C ${fmt(it.c)} · F ${fmt(it.f)}${it.fiber ? ` · Xơ ${fmt(it.fiber)}` : ''}</small></div>
           <span class="kc">${fmt(it.kcal, 0)}<small> kcal</small></span></button></li>`).join('')}</ul>`
-      : `<div class="meal-empty">Chưa có món nào.</div>`}
+      : photos.length
+        ? ''
+        : `<div class="meal-empty">Chưa có món nào.</div>`}
     <div class="meal-foot-row">
       <button type="button" class="btn ghost block meal-add" data-action="add-food" data-meal="${meal.id}" id="add-food-${meal.id}">${icon('plus', 'sm')} Thêm món</button>
       ${items.length ? `<button type="button" class="btn ghost sm meal-save-preset" data-action="save-meal-preset" data-meal="${meal.id}" aria-label="Lưu ${meal.label} thành bữa ăn ruột">Lưu bữa ruột</button>` : ''}
@@ -2054,7 +2369,18 @@ function renderProgress() {
   const wChange = w30.change;
   const wGood = wChange === null || wChange === 0 ? '' : (goal === 'bulk' ? wChange > 0 : goal === 'cut' ? wChange < 0 : Math.abs(wChange) < 0.5) ? 'good' : 'bad';
 
-  const pHeadBtns = `<button type="button" class="ai-btn-pill" data-action="open-ai-coach" id="btn-ai-coach-p" aria-label="Mở AI Coach">${icon('sparkle', 'sm')}<span>AI Coach</span></button>`;
+  const pHeadBtns = `<button type="button" class="ai-btn-pill" data-action="open-ai-coach" id="btn-ai-coach-p" aria-label="Mở Phân tích và Lời khuyên">${icon('sparkle', 'sm')}<span>Phân tích</span></button>`;
+  const cycleP = buildCycleReview(state, []);
+  const cycleCardP =
+    cycleP && cycleP.sessionsCount > 0
+      ? `<button type="button" class="cycle-ready-banner" data-action="open-cycle-review" id="btn-progress-cycle">
+          <div>
+            <strong>Tổng kết chu kỳ 7 ngày (${cycleP.sessionsCount}/${cycleP.targetSessions} buổi · ${cycleP.adherencePct}%)</strong>
+            <small>Volume ${fmt(cycleP.cycleVolume, 0)} kg${cycleP.avgRpe ? ` · RPE TB ${fmt(cycleP.avgRpe)}` : ''} · Bấm xem phân tích đầy đủ</small>
+          </div>
+          ${icon('chev-right', 'sm')}
+        </button>`
+      : '';
   $('#progress-view').innerHTML = `
     ${pageHead('Nhật ký cơ thể &amp; Kỷ lục', 'Tiến bộ', pHeadBtns)}
     <div class="kpi-strip">
@@ -2062,6 +2388,7 @@ function renderProgress() {
       <div class="kpi-cell"><span class="k">Volume tuần</span><span class="v">${fmt(cur.volume / 1000, 1)}<small>tấn</small></span><span class="d ${volDelta === null ? '' : volDelta >= 0 ? 'good' : 'bad'}">${volDelta === null ? '—' : `${volDelta >= 0 ? '+' : ''}${volDelta}%`}</span></div>
       <div class="kpi-cell"><span class="k">Cân nặng</span><span class="v">${w30.latest !== null ? fmt(w30.latest) : '—'}<small>kg</small></span><span class="d ${wGood}">${wChange === null ? 'Chưa có' : `${wChange > 0 ? '+' : ''}${fmt(wChange)} kg`}</span></div>
     </div>
+    ${cycleCardP}
 
     <section class="card" aria-labelledby="h-weight">
       <h3 class="card-title" id="h-weight">Check-in cơ thể</h3>
@@ -2238,8 +2565,6 @@ function renderSettings() {
   $('#settings-view').innerHTML = `
     ${pageHead('Sổ Gym HFI · v' + APP_VERSION, 'Cài đặt')}
 
-    ${renderAiSettingsCard()}
-
     <section class="card" aria-labelledby="h-profile">
       <h3 class="card-title" id="h-profile">Hồ sơ cá nhân &amp; Sinh trắc</h3>
       <div class="stack">
@@ -2371,10 +2696,6 @@ function recomputeTargetsIfAuto() {
 }
 
 function onSettingChange(e) {
-  if (e.target.dataset.aiField) {
-    handleAiFieldAutoSave(e.target);
-    return;
-  }
   const el = e.target.closest('[data-set]');
   if (!el) return;
   const path = el.dataset.set;
@@ -2535,10 +2856,6 @@ async function upgradeV1LibraryIfNeeded() {
   const foodNames = new Set(state.foods.map((f) => f.name.toLowerCase()));
   const newFoods = SAMPLE_FOODS.filter((f) => !foodNames.has(f.name.toLowerCase()));
   if (newFoods.length) await db.bulkPut('foods', newFoods);
-
-  const tplIds = new Set(state.templates.map((t) => t.id));
-  const ptTpls = SAMPLE_TEMPLATES.filter((t) => t.id.startsWith('tpl_pt_') && !tplIds.has(t.id));
-  if (ptTpls.length) await db.bulkPut('templates', ptTpls);
 
   if (!Array.isArray(state.settings.mealPresets) || !state.settings.mealPresets.length) {
     state.settings.mealPresets = DEFAULT_MEAL_PRESETS.map((p) => ({ ...p, items: p.items.map((it) => ({ ...it })) }));
@@ -2748,32 +3065,100 @@ const actions = {
   'restore-sample': restoreSample,
   'clear-history': clearHistory,
   'test-sound': () => { audio.unlock(); setTimeout(() => audio.done(), 60); },
-  // AI Coach & Chụp ảnh Macro
+  // Phân tích & Lời khuyên 100% Offline, Ảnh bữa ăn (IndexedDB), Lịch bữa ăn & Vi chất
   'open-ai-coach': () =>
-    openAiCoachSheet({
+    openOfflineAdvisorSheet({
       sheet,
       state,
       db,
       toast,
-      onGoSettings: () => { location.hash = '#settings'; },
+      initialTab: 'today',
+    }),
+  'open-cycle-review': () =>
+    openOfflineAdvisorSheet({
+      sheet,
+      state,
+      db,
+      toast,
+      initialTab: 'cycle',
     }),
   'open-photo-macro': () =>
-    openFoodPhotoSheet({
+    openMealPhotoSheet({
       sheet,
       state,
       db,
       uid,
-      mealId: defaultMeal(),
+      defaultDate: state.n.date,
       toast,
-      onSaved: () => { if (state.tab === 'nutrition') renderNutrition(); },
-      onOpenLocalPicker: (meal) => openFoodPicker(meal),
-      onGoSettings: () => { location.hash = '#settings'; },
+      onSaved: (savedDate) => {
+        if (savedDate) state.n.date = savedDate;
+        if (state.tab === 'nutrition') renderNutrition();
+      },
     }),
-  'toggle-api-key': (el) => handleAiSettingsAction('toggle-api-key', el, { toast, renderSettings }),
-  'save-api-key': (el) => handleAiSettingsAction('save-api-key', el, { toast, renderSettings }),
-  'clear-api-key': (el) => handleAiSettingsAction('clear-api-key', el, { toast, renderSettings }),
-  'ai-preset': (el) => handleAiSettingsAction('ai-preset', el, { toast, renderSettings }),
-  'test-ai-api': (el) => handleAiSettingsAction('test-ai-api', el, { toast, renderSettings }),
+  'open-meal-calendar': () =>
+    openMealCalendarSheet({
+      sheet,
+      state,
+      db,
+      uid,
+      initialDate: state.n.date,
+      toast,
+      onChanged: () => {
+        if (state.tab === 'nutrition') renderNutrition();
+      },
+    }),
+  'view-meal-photo': (el) => {
+    const ph = (state.n.photos || []).find((x) => x.id === el.dataset.pid);
+    if (!ph) return;
+    openPhotoViewerSheet({
+      sheet,
+      photo: ph,
+      db,
+      toast,
+      onChanged: () => {
+        if (state.tab === 'nutrition') renderNutrition();
+      },
+    });
+  },
+  'toggle-supp': (el) => {
+    const id = el.dataset.supp;
+    const date = state.n.date;
+    if (!state.settings.dailySupps || typeof state.settings.dailySupps !== 'object') state.settings.dailySupps = {};
+    const cur = { ...(state.settings.dailySupps[date] || {}) };
+    cur[id] = !cur[id];
+    state.settings.dailySupps[date] = cur;
+    // Giữ gọn tối đa 30 ngày gần nhất trong localStorage
+    const keys = Object.keys(state.settings.dailySupps).sort();
+    while (keys.length > 30) delete state.settings.dailySupps[keys.shift()];
+    persistSettings();
+    renderNutrition();
+  },
+  'open-micro-suggest': (el) => {
+    const logs = state.n.logs || [];
+    const tot = L.sumMacros(logs);
+    const t = state.settings.targets;
+    const rem = {
+      kcal: Math.max(0, t.kcal - tot.kcal),
+      p: Math.max(0, t.protein - tot.p),
+      c: Math.max(0, t.carb - tot.c),
+      f: Math.max(0, t.fat - tot.f),
+    };
+    openMicronutrientSuggestSheet({
+      sheet,
+      microKey: el.dataset.micro || null,
+      microItems: state.n.micros?.items || [],
+      remainingMacros: rem,
+      allFoods: state.foods,
+      defaultMealId: defaultMeal(),
+      date: state.n.date,
+      db,
+      uid,
+      toast,
+      onAdded: () => {
+        if (state.tab === 'nutrition') renderNutrition();
+      },
+    });
+  },
   // Chung
   'close-sheet': () => sheet.close(),
   seg: (el) => {
@@ -2847,9 +3232,6 @@ function bindEvents() {
   });
 
   $('#settings-view').addEventListener('change', onSettingChange);
-  $('#settings-view').addEventListener('input', (e) => {
-    if (e.target.dataset?.aiField) handleAiFieldAutoSave(e.target);
-  });
   $('#import-file').addEventListener('change', onImportFile);
 
   document.addEventListener('keydown', (e) => {
@@ -2961,6 +3343,11 @@ function showFatal(err) {
 }
 
 async function init() {
+  // Dọn sạch cấu hình AI online cũ (v2.6.0 hoạt động 100% offline, không lưu API key)
+  try {
+    localStorage.removeItem('soGym.ai.config.v1');
+    localStorage.removeItem('soGym.geminiApiKey.v1');
+  } catch { /* ignore */ }
   try {
     await db.open();
     const counts = await Promise.all(STORE_NAMES.map((n) => db.count(n)));

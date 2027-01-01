@@ -1,27 +1,27 @@
-// tests/ai.test.mjs — Kiểm thử đơn vị cho offlineCoachPlaybook.js (96 kịch bản),
-// aiClient.js chuẩn OpenAI-compatible (/chat/completions, Bearer auth, text & image_url base64, lỗi HTTP 401/404/429),
-// AI Coach Lai, Copy Prompt, parse JSON ảnh và quy đổi macro tiếng Việt.
+// tests/ai.test.mjs — Kiểm thử đơn vị 100% Offline cho offlineCoachPlaybook.js (192 kịch bản),
+// ai_coach.js (buildCoachContext, evaluateOfflinePlaybook, runOfflineAdvisor, Post-Workout Review, End-of-Cycle Review).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { OFFLINE_PLAYBOOK, PLAYBOOK_TAGS, PLAYBOOK_COUNT } from '../offlineCoachPlaybook.js';
 import {
-  buildChatCompletionsUrl,
-  parseFoodMacroJson,
-  scaleMacroByRatio,
-  scaleMacroByGrams,
-  applyQuickNoteAdjustment,
-  maskApiKey,
-} from '../aiClient.js';
-import { buildCoachContext, evaluateOfflinePlaybook, runAiCoach } from '../ai_coach.js';
+  buildCoachContext,
+  evaluateOfflinePlaybook,
+  runOfflineAdvisor,
+  buildPostWorkoutReview,
+  buildCycleReview,
+} from '../ai_coach.js';
 import { defaultSettings } from '../db.js';
+import { SAMPLE_EXERCISES, SAMPLE_FOODS, SAMPLE_TEMPLATES } from '../seed.js';
 
 function makeBaseState(overrides = {}) {
   const settings = defaultSettings();
   return {
     today: '2026-12-31',
     settings,
-    templates: [],
+    exercises: SAMPLE_EXERCISES,
+    foods: SAMPLE_FOODS,
+    templates: SAMPLE_TEMPLATES,
     sessions: [],
     weights: [
       { date: '2026-12-10', kg: 75.5, bf: 19.8, waist: 84, steps: 7000 },
@@ -33,16 +33,8 @@ function makeBaseState(overrides = {}) {
   };
 }
 
-test('aiClient: buildChatCompletionsUrl xử lý đúng có/không có dấu "/" ở cuối', () => {
-  assert.equal(buildChatCompletionsUrl('https://api.openai.com/v1'), 'https://api.openai.com/v1/chat/completions');
-  assert.equal(buildChatCompletionsUrl('https://api.openai.com/v1/'), 'https://api.openai.com/v1/chat/completions');
-  assert.equal(buildChatCompletionsUrl('https://generativelanguage.googleapis.com/v1beta/openai///'), 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions');
-  assert.equal(buildChatCompletionsUrl('https://proxy.example.com/v1/chat/completions/'), 'https://proxy.example.com/v1/chat/completions');
-  assert.throws(() => buildChatCompletionsUrl('api.openai.com/v1'), /https?:\/\//);
-});
-
-test('Offline Advice Playbook: >= 90 kịch bản độc lập, ID không trùng, đủ mọi tag yêu cầu', () => {
-  assert.ok(PLAYBOOK_COUNT >= 90, `Cần >= 90 kịch bản, thực tế ${PLAYBOOK_COUNT}`);
+test('Offline Advice Playbook: >= 180 kịch bản độc lập, ID không trùng, đủ 12 nhóm tag', () => {
+  assert.ok(PLAYBOOK_COUNT >= 180, `Cần >= 180 kịch bản, thực tế ${PLAYBOOK_COUNT}`);
   const ids = new Set();
   const tagsPresent = new Set();
   for (const r of OFFLINE_PLAYBOOK) {
@@ -52,20 +44,20 @@ test('Offline Advice Playbook: >= 90 kịch bản độc lập, ID không trùng
     assert.equal(typeof r.match, 'function', `Thiếu hàm match ở ${r.id}`);
     tagsPresent.add(r.tag);
   }
-  for (const required of ['binge', 'deficit', 'reps', 'load', 'rpe', 'tempo', 'bodyweight', 'recovery', 'plan']) {
+  for (const required of ['binge', 'deficit', 'micros', 'reps', 'load', 'rpe', 'tempo', 'technique', 'bodyweight', 'recovery', 'plan', 'cycle']) {
     assert.ok(tagsPresent.has(required), `Thiếu nhóm tag bắt buộc: ${required}`);
   }
-  assert.ok(PLAYBOOK_TAGS.length >= 9);
+  assert.ok(PLAYBOOK_TAGS.length >= 12);
 });
 
-test('AI Coach Offline: phát hiện ăn xả / vượt kcal-carb-fat & thiếu protein', () => {
+test('Cố vấn Offline: phát hiện ăn xả / vượt kcal-carb-fat & thiếu protein', () => {
   const st = makeBaseState();
   const bingeLogs = [
     { date: '2026-12-31', meal: 'lunch', name: 'Lẩu nướng buffet', grams: 1, unit: 'serving', kcal: 1650, p: 60, c: 160, f: 85, fiber: 6 },
     { date: '2026-12-31', meal: 'dinner', name: 'Trà sữa trân châu + bánh', grams: 1, unit: 'serving', kcal: 1300, p: 20, c: 195, f: 45, fiber: 3 },
   ];
   const ctxBinge = buildCoachContext(st, bingeLogs, { flags: ['binge'] });
-  const mBinge = evaluateOfflinePlaybook(ctxBinge, { limit: 4 });
+  const mBinge = evaluateOfflinePlaybook(ctxBinge, { limit: 5 });
   assert.ok(mBinge.some((r) => r.id === 'nut_binge_heavy' || r.tag === 'binge'), 'Phải nhận diện xả bữa/vượt calo');
 
   const lowProtLogs = [
@@ -74,18 +66,18 @@ test('AI Coach Offline: phát hiện ăn xả / vượt kcal-carb-fat & thiếu 
     { date: '2026-12-31', meal: 'dinner', name: 'Miến xào rau', grams: 300, unit: '100g', kcal: 480, p: 12, c: 88, f: 9, fiber: 5 },
   ];
   const ctxProt = buildCoachContext(st, lowProtLogs);
-  const mProt = evaluateOfflinePlaybook(ctxProt, { limit: 4 });
+  const mProt = evaluateOfflinePlaybook(ctxProt, { limit: 5 });
   assert.ok(mProt.some((r) => r.id === 'nut_protein_critical' || r.id === 'nut_protein_cut_risk'), 'Phải cảnh báo thiếu đạm');
 });
 
-test('AI Coach Offline: phát hiện tụt rep đột ngột, RPE nhảy vọt, tempo lệch & ngủ kém', () => {
+test('Cố vấn Offline: phát hiện tụt rep đột ngột, RPE nhảy vọt, tempo lệch & ngủ kém', () => {
   const prevSession = {
     id: 's1',
     date: '2026-12-24',
     name: 'Push',
     entries: [
       {
-        exerciseId: 'bench',
+        exerciseId: 'ex_1_9_barbell_bench_press',
         name: 'Barbell Bench Press',
         repTarget: '6-8',
         sets: [
@@ -101,7 +93,7 @@ test('AI Coach Offline: phát hiện tụt rep đột ngột, RPE nhảy vọt, 
     name: 'Push',
     entries: [
       {
-        exerciseId: 'bench',
+        exerciseId: 'ex_1_9_barbell_bench_press',
         name: 'Barbell Bench Press',
         repTarget: '6-8',
         sets: [
@@ -120,42 +112,81 @@ test('AI Coach Offline: phát hiện tụt rep đột ngột, RPE nhảy vọt, 
   assert.ok(matches.some((r) => r.tag === 'reps' || r.tag === 'rpe' || r.tag === 'recovery'), 'Phải khớp quy tắc tụt rep / RPE / ngủ kém');
 });
 
-test('AI Coach Offline: phân biệt cân nhảy đột ngột (Nước vs Mỡ) & tạo Copy Prompt đầy đủ ngữ cảnh', async () => {
+test('Cố vấn Offline: phân biệt cân nhảy đột ngột (Nước vs Mỡ) chạy hoàn toàn cục bộ', () => {
   const st = makeBaseState({
     weights: [
       { date: '2026-12-28', kg: 74.0, bf: 19.0, steps: 7000 },
       { date: '2026-12-30', kg: 75.2, bf: 19.0, steps: 4200, note: 'Tối ăn lẩu mặn' },
     ],
   });
-  const res = await runAiCoach({ state: st, todayFoodLogs: [], forceOffline: true });
+  const res = runOfflineAdvisor({ state: st, todayFoodLogs: [] });
   assert.equal(res.mode, 'offline');
   assert.ok(res.ctx.body.shortDeltaKg >= 1.0);
   assert.ok(res.playbookMatches.some((r) => r.id === 'bw_water_spike'), 'Phải nhận diện cân nhảy nước');
-  assert.ok(res.copyPrompt.includes('HỒ SƠ & MỤC TIÊU HFI'));
-  assert.ok(res.copyPrompt.includes('75.2'));
-  assert.ok(res.copyPrompt.includes('Tối đa 5–7 dòng'));
 });
 
-test('Parse JSON ảnh món ăn & quy đổi nhanh theo gram / ghi chú tiếng Việt', () => {
-  const raw = '```json\n{"ten_mon":"Cơm tấm sườn bì chả","khoi_luong_g":420,"kcal":690,"protein_g":34,"carb_g":78,"fat_g":26,"do_tin_cay":"trung_binh","ghi_chu_sai_so":"Dầu mỡ hành và nước mắm có thể chênh ±15%"}\n```';
-  const parsed = parseFoodMacroJson(raw);
-  assert.equal(parsed.ten_mon, 'Cơm tấm sườn bì chả');
-  assert.equal(parsed.khoi_luong_g, 420);
-  assert.equal(parsed.kcal, 690);
-  assert.equal(parsed.do_tin_cay, 'trung_binh');
+test('Post-Workout Review & End-of-Cycle Review: so sánh buổi trước, PR mới & tổng kết chu kỳ', () => {
+  const sPrev = {
+    id: 's_prev',
+    date: '2026-12-25',
+    templateId: 'tpl_push_a',
+    name: 'Push A',
+    entries: [
+      {
+        exerciseId: 'ex_1_9_barbell_bench_press',
+        name: 'Barbell Bench Press',
+        sets: [
+          { weight: 80, reps: 8, rpe: 8, done: true, feel: 'ok' },
+          { weight: 80, reps: 8, rpe: 8.5, done: true, feel: 'ok' },
+        ],
+      },
+    ],
+  };
+  const sCur = {
+    id: 's_cur',
+    date: '2026-12-31',
+    templateId: 'tpl_push_a',
+    name: 'Push A',
+    entries: [
+      {
+        exerciseId: 'ex_1_9_barbell_bench_press',
+        name: 'Barbell Bench Press',
+        sets: [
+          { weight: 85, reps: 8, rpe: 8, done: true, feel: 'light' },
+          { weight: 85, reps: 8, rpe: 8.5, done: true, feel: 'ok' },
+        ],
+      },
+    ],
+  };
+  const rev = buildPostWorkoutReview(sCur, [sPrev, sCur], SAMPLE_EXERCISES);
+  assert.ok(rev.volDiffKg > 0 && rev.volDiffPct > 5, 'Volume phải tăng rõ so với buổi trước');
+  assert.equal(rev.progressed, 1);
+  assert.equal(rev.prs.length, 1, 'Phải phát hiện 1 PR mới cho Barbell Bench Press');
+  assert.equal(rev.verdictTone, 'ok');
 
-  const half = scaleMacroByRatio(parsed, 0.5);
-  assert.equal(half.khoi_luong_g, 210);
-  assert.equal(half.kcal, 345);
-  assert.equal(half.protein_g, 17);
-
-  const byGrams = scaleMacroByGrams(parsed, 210);
-  assert.equal(byGrams.kcal, 345);
-
-  const adj = applyQuickNoteAdjustment(parsed, 'nửa chén, ít dầu, bỏ da');
-  assert.ok(adj.appliedNotes.length >= 2);
-  assert.ok(adj.fat_g < half.fat_g, 'Ít dầu + bỏ da phải giảm Fat rõ rệt');
-  assert.ok(adj.kcal < half.kcal, 'Kcal phải tự giảm đồng bộ theo Fat');
-
-  assert.equal(maskApiKey('sk-proj-ABCDEF1234567890'), 'sk-pro••••••7890');
+  // Tổng kết chu kỳ khi hoàn thành trọn 6 buổi PPL trong 7 ngày
+  const fullCycleSessions = SAMPLE_TEMPLATES.map((t, i) => ({
+    id: `cyc_${i}`,
+    date: `2026-12-${25 + i}`,
+    templateId: t.id,
+    name: t.name,
+    entries: [
+      {
+        exerciseId: t.exercises[0].exerciseId,
+        name: SAMPLE_EXERCISES.find((e) => e.id === t.exercises[0].exerciseId)?.name || 'Exercise',
+        sets: [
+          { weight: 60 + i * 5, reps: 10, rpe: 8, done: true },
+          { weight: 60 + i * 5, reps: 10, rpe: 8, done: true },
+        ],
+      },
+    ],
+  }));
+  const st = makeBaseState({ sessions: fullCycleSessions });
+  const cr = buildCycleReview(st, [
+    { date: '2026-12-30', meal: 'lunch', name: 'Ức gà thịt', grams: 200, unit: '100g', kcal: 1950, p: 135, c: 210, f: 52, fiber: 28 },
+  ]);
+  assert.equal(cr.completedFullRotation, true, 'Phải nhận diện đã hoàn thành trọn 1 vòng lịch PPL');
+  assert.equal(cr.cycleReady, true);
+  assert.ok(cr.actions.length >= 1);
+  assert.ok(cr.muscleBalance.length >= 3);
 });

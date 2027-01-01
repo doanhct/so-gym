@@ -183,7 +183,7 @@ test('Dữ liệu mẫu HFI & sao lưu v2 nhất quán', () => {
   const d = buildSampleData(today);
   assert.ok(SAMPLE_EXERCISES.length >= 160, `exercises=${SAMPLE_EXERCISES.length}`);
   assert.ok(SAMPLE_FOODS.length >= 180, `foods=${SAMPLE_FOODS.length}`);
-  assert.equal(SAMPLE_TEMPLATES.length, 10); // 6 PPL + 4 PT Nguyễn Công
+  assert.equal(SAMPLE_TEMPLATES.length, 6); // Lịch PPL 6 buổi mặc định (40 giáo án nằm trong workoutTemplates.js)
   const exIds = new Set(SAMPLE_EXERCISES.map((e) => e.id));
   for (const t of SAMPLE_TEMPLATES) for (const x of t.exercises) assert.ok(exIds.has(x.exerciseId), x.exerciseId);
 

@@ -38,7 +38,7 @@ const T = (nameQuery, sets, reps, rest, tempo = '2-0-1-0', rpe = 8) => ({
   rpe,
 });
 
-/** Lịch mẫu: PPL 6 buổi/tuần (mặc định T2–T7) + 4 buổi chuẩn PT Nguyễn Công (sẵn trong thư viện lịch). */
+/** Lịch tập mặc định duy nhất: PPL 6 buổi/tuần (T2–T7); toàn bộ 40 giáo án mẫu khác nằm trong Kho Giáo án mẫu. */
 export const SAMPLE_TEMPLATES = [
   {
     id: 'tpl_push_a', name: 'Push A – Ngực / Vai / Tay sau', weekday: 1, program: 'PPL 6 buổi',
@@ -98,57 +98,6 @@ export const SAMPLE_TEMPLATES = [
       T('Leg Extension', 3, '12-15', 60, '2-0-1-1', 9),
       T('Machine Hip Abduction', 3, '15-20', 60, '2-0-1-1', 9),
       T('Cable Crunch', 3, '12-15', 60, '2-0-1-1', 8.5),
-    ],
-  },
-  // 4 buổi mẫu từ Sheet 11: Bảng lịch tập của PT. Nguyễn Công
-  {
-    id: 'tpl_pt_fb1', name: 'PT Nguyễn Công · Full Body 1', weekday: null, program: 'PT Nguyễn Công (4 buổi)',
-    exercises: [
-      T('Barbell Bench Press', 2, '5', 150, '3-1-1-0', 7),
-      T('Wide Grip Lat Pulldown', 2, '12', 90, '3-0-1-1', 7),
-      T('Pec Deck', 1, '15', 60, '2-1-1-1', 9),
-      T('Seated Cable Row (lat', 1, '12', 90, '2-0-1-1', 7),
-      T('Machine Hip Abduction', 2, '15', 60, '2-0-1-1', 9),
-      T('Leg Extension', 2, '20', 60, '2-0-1-1', 9),
-      T('Leg Curl', 2, '12', 60, '2-0-1-1', 9),
-      T('Crunch', 2, '10', 45, '2-0-1-1', 8),
-    ],
-  },
-  {
-    id: 'tpl_pt_lower1', name: 'PT Nguyễn Công · Thân dưới 1', weekday: null, program: 'PT Nguyễn Công (4 buổi)',
-    exercises: [
-      T('BB Hip Thrust', 2, '8', 120, '2-1-1-0', 8),
-      T('Leg Press', 2, '10', 120, '3-0-1-0', 8),
-      T('Leg Curl', 2, '12', 60, '2-0-1-1', 9),
-      T('Machine Hip Abduction', 2, '20', 60, '2-0-1-1', 9),
-      T('Walking Lunge', 2, '12', 90, '2-0-1-0', 7),
-      T('Hanging Leg Raise', 2, '15', 60, '2-0-1-1', 9),
-      T('Plank', 2, '60', 45, '', 9),
-    ],
-  },
-  {
-    id: 'tpl_pt_fb2', name: 'PT Nguyễn Công · Full Body 2', weekday: null, program: 'PT Nguyễn Công (4 buổi)',
-    exercises: [
-      T('Back Squat', 2, '5', 180, '3-1-1-0', 7),
-      T('Dumbbell Bench Press', 2, '8', 120, '3-0-1-0', 7),
-      T('One-arm Dumbbell Row', 2, '12', 90, '2-0-1-0', 7),
-      T('Cable Kickback', 2, '12', 60, '2-0-1-1', 7),
-      T('Pec Deck', 1, '15', 60, '2-1-1-1', 9),
-      T('Leg Curl', 2, '12', 60, '2-0-1-1', 8),
-      T('Facefull', 2, '15', 60, '2-0-1-1', 9),
-      T('Leg Extension', 1, '12', 60, '2-0-1-1', 9),
-    ],
-  },
-  {
-    id: 'tpl_pt_lower2', name: 'PT Nguyễn Công · Thân dưới 2', weekday: null, program: 'PT Nguyễn Công (4 buổi)',
-    exercises: [
-      T('Sumo Deadlift', 2, '5', 180, '2-0-1-0', 7),
-      T('Bulgarian Split Squat', 2, '8', 90, '3-0-1-0', 7),
-      T('Machine Hip Abduction', 2, '20', 60, '2-0-1-1', 9),
-      T('Leg Extension', 2, '12', 60, '2-0-1-1', 9),
-      T('Leg Curl', 2, '12', 60, '2-0-1-1', 9),
-      T('Crunch', 2, '12', 45, '2-0-1-1', 7),
-      T('Plank', 2, '60', 45, '', 9),
     ],
   },
 ];

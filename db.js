@@ -3,7 +3,7 @@ import { calcHFIPlan } from './logic.js';
 import { DEFAULT_MEAL_PRESETS } from './data_extended.js';
 
 const DB_NAME = 'so-gym';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export const STORE_DEFS = {
   exercises: { keyPath: 'id' },
@@ -12,9 +12,11 @@ export const STORE_DEFS = {
   foods: { keyPath: 'id' },
   foodLogs: { keyPath: 'id', indexes: { date: 'date' } },
   weights: { keyPath: 'date' },
+  mealPhotos: { keyPath: 'id', indexes: { date: 'date' } },
 };
 export const STORE_NAMES = Object.keys(STORE_DEFS);
-export const HISTORY_STORES = ['sessions', 'foodLogs', 'weights'];
+export const BACKUP_STORE_NAMES = ['exercises', 'templates', 'sessions', 'foods', 'foodLogs', 'weights'];
+export const HISTORY_STORES = ['sessions', 'foodLogs', 'weights', 'mealPhotos'];
 
 let dbInstance = null;
 let opening = null;
@@ -102,13 +104,13 @@ export const db = {
     }),
 
   exportAll: () =>
-    run(STORE_NAMES, 'readonly', (t) => {
-      const reqs = STORE_NAMES.map((n) => [n, t.objectStore(n).getAll()]);
+    run(BACKUP_STORE_NAMES, 'readonly', (t) => {
+      const reqs = BACKUP_STORE_NAMES.map((n) => [n, t.objectStore(n).getAll()]);
       return () => Object.fromEntries(reqs.map(([n, r]) => [n, r.result]));
     }),
 
   importAll: (data, { clear = true } = {}) => {
-    const names = STORE_NAMES.filter((n) => Array.isArray(data[n]) || clear);
+    const names = BACKUP_STORE_NAMES.filter((n) => Array.isArray(data[n]) || clear);
     return run(names, 'readwrite', (t) => {
       let total = 0;
       for (const n of names) {
@@ -185,6 +187,7 @@ export function defaultSettings() {
     increment: 2.5,
     unit: 'kg',
     mealPresets: DEFAULT_MEAL_PRESETS.map((p) => ({ ...p, items: p.items.map((it) => ({ ...it })) })),
+    dailySupps: {},
     hfiSeeded: 4,
     lastBackupAt: null,
   };

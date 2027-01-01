@@ -21,9 +21,9 @@ import {
   openMacroFillerSheet,
 } from './nutrition_tools.js';
 import { MOVEMENTS_BY_MUSCLE, enrichExercise } from './movements_data.js';
-import { openExerciseDetailSheet, openQuickSwapSheet, rankByQuery } from './exercise_ui.js';
+import { openExerciseDetailSheet, openQuickSwapSheet, rankByQuery, ensurePillVisible } from './exercise_ui.js';
 
-const APP_VERSION = '2.5.0';
+const APP_VERSION = '2.5.1';
 
 /* ========================================================================
    Tiện ích
@@ -1172,9 +1172,10 @@ function exerciseListHtml(q, opts = {}) {
     .join('');
 }
 
-function openExercisePicker({ title = 'Chọn bài tập', onPick, onBack }) {
-  let muscle = '';
-  let movement = '';
+function openExercisePicker({ title = 'Chọn bài tập', onPick, onBack, initial = {} }) {
+  let muscle = initial.muscle || '';
+  let movement = initial.movement || '';
+  let query = initial.query || '';
   const muscles = [...new Set(state.exercises.map((e) => e.muscle).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi'));
   sheet.open({
     title,
@@ -1182,14 +1183,14 @@ function openExercisePicker({ title = 'Chọn bài tập', onPick, onBack }) {
     flexBody: true,
     body: `<div class="search">
         ${onBack ? `<button type="button" class="btn sm ghost" data-sa="back" style="margin-bottom:8px">${icon('chev-left', 'sm')} Quay lại</button>` : ''}
-        <div class="search-box">${icon('search')}<input class="input" type="search" id="ex-search" placeholder="Tìm trong ${state.exercises.length} bài tập hoặc tên chuyển động…" autocomplete="off" enterkeyhint="search"></div>
-        <div class="cat-pills">
-          <button type="button" class="chip active" data-sa="cat" data-cat="">Tất cả (${state.exercises.length})</button>
-          ${muscles.map((m) => `<button type="button" class="chip" data-sa="cat" data-cat="${esc(m)}">${esc(m)}</button>`).join('')}
+        <div class="search-box">${icon('search')}<input class="input" type="search" id="ex-search" value="${esc(query)}" placeholder="Tìm trong ${state.exercises.length} bài tập hoặc tên chuyển động…" autocomplete="off" enterkeyhint="search"></div>
+        <div class="cat-pills" id="ex-cat-pills">
+          <button type="button" class="chip ${!muscle ? 'active' : ''}" data-sa="cat" data-cat="">Tất cả (${state.exercises.length})</button>
+          ${muscles.map((m) => `<button type="button" class="chip ${muscle === m ? 'active' : ''}" data-sa="cat" data-cat="${esc(m)}">${esc(m)}</button>`).join('')}
         </div>
-        <div id="ex-mv-wrap"></div>
+        <div id="ex-mv-wrap">${movementPillsHtml(muscle, movement)}</div>
       </div>
-      <div class="list sheet-scroll-list" id="ex-list">${exerciseListHtml('', { mode: 'pick' })}</div>
+      <div class="list sheet-scroll-list" id="ex-list">${exerciseListHtml(query, { mode: 'pick', muscleFilter: muscle, movementFilter: movement })}</div>
       <div class="sheet-flex-foot">
         <details class="card" style="margin:0"><summary>${icon('plus')} Tạo bài tập mới ${icon('chev-down', 'chev')}</summary>
           ${exerciseFormHtml()}<button type="button" class="btn primary block" style="margin-top:12px" data-sa="create">Tạo &amp; chọn</button></details>
@@ -1197,31 +1198,62 @@ function openExercisePicker({ title = 'Chọn bài tập', onPick, onBack }) {
     onMount(body) {
       const search = body.querySelector('#ex-search');
       const listEl = body.querySelector('#ex-list');
+      const catBar = body.querySelector('#ex-cat-pills');
       const mvWrap = body.querySelector('#ex-mv-wrap');
-      const refresh = () => {
-        mvWrap.innerHTML = movementPillsHtml(muscle, movement);
-        listEl.innerHTML = exerciseListHtml(search.value, { mode: 'pick', muscleFilter: muscle, movementFilter: movement });
+
+      if (catBar && initial.catScrollLeft > 0) catBar.scrollLeft = initial.catScrollLeft;
+      const initMvBar = mvWrap.querySelector('#mv-pills');
+      if (initMvBar && initial.mvScrollLeft > 0) initMvBar.scrollLeft = initial.mvScrollLeft;
+
+      const refreshList = () => {
+        query = search.value;
+        listEl.innerHTML = exerciseListHtml(query, { mode: 'pick', muscleFilter: muscle, movementFilter: movement });
         listEl.scrollTop = 0;
       };
-      search.addEventListener('input', refresh);
+      search.addEventListener('input', refreshList);
       body.addEventListener('click', async (e) => {
         const b = e.target.closest('[data-sa]');
         if (!b) return;
         if (b.dataset.sa === 'back') onBack?.();
         else if (b.dataset.sa === 'cat') {
-          muscle = b.dataset.cat;
-          movement = '';
-          body.querySelectorAll('[data-sa="cat"]').forEach((c) => c.classList.toggle('active', c === b));
-          refresh();
+          const prevCatScroll = catBar ? catBar.scrollLeft : 0;
+          const nextMuscle = b.dataset.cat;
+          const changedMuscle = nextMuscle !== muscle;
+          muscle = nextMuscle;
+          catBar?.querySelectorAll('[data-sa="cat"]').forEach((c) => c.classList.toggle('active', c === b));
+          if (catBar) {
+            catBar.scrollLeft = prevCatScroll;
+            ensurePillVisible(catBar, b);
+          }
+          if (changedMuscle) {
+            movement = '';
+            mvWrap.innerHTML = movementPillsHtml(muscle, movement);
+          }
+          refreshList();
         } else if (b.dataset.sa === 'mv') {
+          const mvBar = mvWrap.querySelector('#mv-pills');
+          const prevMvScroll = mvBar ? mvBar.scrollLeft : 0;
           movement = b.dataset.mv;
-          refresh();
+          mvBar?.querySelectorAll('[data-sa="mv"]').forEach((c) => c.classList.toggle('active', c === b));
+          if (mvBar) {
+            mvBar.scrollLeft = prevMvScroll;
+            ensurePillVisible(mvBar, b);
+          }
+          refreshList();
         } else if (b.dataset.sa === 'pick') {
           const ex = exById(b.dataset.id);
           if (ex) onPick(ex);
         } else if (b.dataset.sa === 'detail') {
           const ex = exById(b.dataset.id);
-          if (ex) openDetailForExercise(ex, { onBack: () => openExercisePicker({ title, onPick, onBack }) });
+          const mvBar = mvWrap.querySelector('#mv-pills');
+          const snap = {
+            muscle,
+            movement,
+            query,
+            catScrollLeft: catBar ? catBar.scrollLeft : 0,
+            mvScrollLeft: mvBar ? mvBar.scrollLeft : 0,
+          };
+          if (ex) openDetailForExercise(ex, { onBack: () => openExercisePicker({ title, onPick, onBack, initial: snap }) });
         } else if (b.dataset.sa === 'create') {
           const data = readExerciseForm(body);
           if (!data) return;
@@ -1404,7 +1436,7 @@ function openExerciseLibrary(initial = {}) {
     body: `<div class="search">
         <button type="button" class="btn sm ghost" data-sa="back" style="margin-bottom:8px">${icon('chev-left', 'sm')} Quay lại</button>
         <div class="search-box">${icon('search')}<input class="input" type="search" id="lib-search" value="${esc(query)}" placeholder="Tìm bài tập hoặc chuyển động (vd: Abduction, Đẩy dốc)…" autocomplete="off" enterkeyhint="search"></div>
-        <div class="cat-pills">
+        <div class="cat-pills" id="lib-cat-pills">
           <button type="button" class="chip ${!muscle ? 'active' : ''}" data-sa="cat" data-cat="">Tất cả (${state.exercises.length})</button>
           ${muscles.map((m) => `<button type="button" class="chip ${muscle === m ? 'active' : ''}" data-sa="cat" data-cat="${esc(m)}">${esc(m)}</button>`).join('')}
         </div>
@@ -1417,32 +1449,64 @@ function openExerciseLibrary(initial = {}) {
     onMount(body) {
       const inp = body.querySelector('#lib-search');
       const listEl = body.querySelector('#lib-list');
+      const catBar = body.querySelector('#lib-cat-pills');
       const mvWrap = body.querySelector('#lib-mv-wrap');
-      const refresh = () => {
+
+      if (catBar && initial.catScrollLeft > 0) catBar.scrollLeft = initial.catScrollLeft;
+      const initMvBar = mvWrap.querySelector('#mv-pills');
+      if (initMvBar && initial.mvScrollLeft > 0) initMvBar.scrollLeft = initial.mvScrollLeft;
+
+      const refreshList = () => {
         query = inp.value;
-        mvWrap.innerHTML = movementPillsHtml(muscle, movement);
         listEl.innerHTML = exerciseListHtml(query, { mode: 'library', muscleFilter: muscle, movementFilter: movement });
         listEl.scrollTop = 0;
       };
-      inp.addEventListener('input', refresh);
+      inp.addEventListener('input', refreshList);
       body.addEventListener('click', (e) => {
         const b = e.target.closest('[data-sa]');
         if (!b) return;
         if (b.dataset.sa === 'back') openTemplateManager();
         else if (b.dataset.sa === 'cat') {
-          muscle = b.dataset.cat;
-          movement = '';
-          body.querySelectorAll('[data-sa="cat"]').forEach((c) => c.classList.toggle('active', c === b));
-          refresh();
+          const prevCatScroll = catBar ? catBar.scrollLeft : 0;
+          const nextMuscle = b.dataset.cat;
+          const changedMuscle = nextMuscle !== muscle;
+          muscle = nextMuscle;
+          catBar?.querySelectorAll('[data-sa="cat"]').forEach((c) => c.classList.toggle('active', c === b));
+          if (catBar) {
+            catBar.scrollLeft = prevCatScroll;
+            ensurePillVisible(catBar, b);
+          }
+          // Chỉ reset thanh Chuyển động về đầu khi đổi sang nhóm cơ khác
+          if (changedMuscle) {
+            movement = '';
+            mvWrap.innerHTML = movementPillsHtml(muscle, movement);
+          }
+          refreshList();
         } else if (b.dataset.sa === 'mv') {
+          const mvBar = mvWrap.querySelector('#mv-pills');
+          const prevMvScroll = mvBar ? mvBar.scrollLeft : 0;
           movement = b.dataset.mv;
-          refresh();
+          // Chỉ cập nhật class active (không vẽ lại thanh pill) để giữ nguyên vị trí scrollLeft
+          mvBar?.querySelectorAll('[data-sa="mv"]').forEach((c) => c.classList.toggle('active', c === b));
+          if (mvBar) {
+            mvBar.scrollLeft = prevMvScroll;
+            ensurePillVisible(mvBar, b);
+          }
+          refreshList();
         } else if (b.dataset.sa === 'detail') {
           const ex = exById(b.dataset.id);
+          const mvBar = mvWrap.querySelector('#mv-pills');
+          const snap = {
+            muscle,
+            movement,
+            query,
+            catScrollLeft: catBar ? catBar.scrollLeft : 0,
+            mvScrollLeft: mvBar ? mvBar.scrollLeft : 0,
+          };
           if (ex) {
             openDetailForExercise(ex, {
               allowEdit: true,
-              onBack: () => openExerciseLibrary({ muscle, movement, query }),
+              onBack: () => openExerciseLibrary(snap),
             });
           }
         } else if (b.dataset.sa === 'edit') openExerciseEditor(exById(b.dataset.id));
@@ -1657,13 +1721,12 @@ function applyClinical(el) {
 }
 
 function foodListHtml(q, cat) {
-  const nq = norm(q).trim();
   const inCat = state.foods.filter((f) => {
     if (cat === '__mine') return !!f.custom;
     if (cat && f.cat !== cat) return false;
     return true;
   });
-  const list = nq ? rankByQuery(inCat, nq, (f) => f.name, (f) => f.cat || '') : inCat;
+  const list = String(q || '').trim() ? L.searchVietnameseFoods(inCat, q) : inCat;
   if (!list.length) {
     return `<div class="list-empty">${q ? `Không có "${esc(q)}".` : 'Chưa có thực phẩm trong nhóm này.'} Hãy tạo thực phẩm mới bên dưới.</div>`;
   }
@@ -1674,47 +1737,58 @@ function foodListHtml(q, cat) {
     .join('');
 }
 
-function openFoodPicker(mealId = defaultMeal()) {
-  let cat = '';
+function openFoodPicker(mealId = defaultMeal(), initial = {}) {
+  let cat = initial.cat || '';
+  let query = initial.query || '';
   const cats = ['Tinh bột', 'Giàu đạm', 'Chất béo tốt', 'Rau củ', 'Trái cây', 'Bổ sung (Supp)', 'Món ăn ngoài / Vặt'];
   sheet.open({
     title: `Thêm vào ${mealLabel(mealId).toLowerCase()}`,
     tall: true,
     flexBody: true,
     body: `<div class="search">
-        <div class="search-box">${icon('search')}<input class="input" type="search" id="food-search" placeholder="Tìm trong ${state.foods.length} món HFI: ức gà, cơm, phở…" autocomplete="off" enterkeyhint="search"></div>
-        <div class="cat-pills">
-          <button type="button" class="chip active" data-sa="cat" data-cat="">Tất cả (${state.foods.length})</button>
-          ${cats.map((c) => `<button type="button" class="chip" data-sa="cat" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}
-          <button type="button" class="chip" data-sa="cat" data-cat="__mine">Của tôi</button>
+        <div class="search-box">${icon('search')}<input class="input" type="search" id="food-search" value="${esc(query)}" placeholder="Tìm trong ${state.foods.length} món HFI: ức gà, cơm, phở…" autocomplete="off" enterkeyhint="search"></div>
+        <div class="cat-pills" id="food-cat-pills">
+          <button type="button" class="chip ${!cat ? 'active' : ''}" data-sa="cat" data-cat="">Tất cả (${state.foods.length})</button>
+          ${cats.map((c) => `<button type="button" class="chip ${cat === c ? 'active' : ''}" data-sa="cat" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}
+          <button type="button" class="chip ${cat === '__mine' ? 'active' : ''}" data-sa="cat" data-cat="__mine">Của tôi</button>
         </div>
       </div>
-      <div class="list sheet-scroll-list" id="food-list">${foodListHtml('', '')}</div>
+      <div class="list sheet-scroll-list" id="food-list">${foodListHtml(query, cat)}</div>
       <div class="sheet-flex-foot">
         <button type="button" class="btn block" data-sa="new" id="btn-new-food">${icon('plus')} Tạo thực phẩm mới</button>
       </div>`,
     onMount(body) {
       const search = body.querySelector('#food-search');
       const listEl = body.querySelector('#food-list');
+      const catBar = body.querySelector('#food-cat-pills');
+      if (catBar && initial.catScrollLeft > 0) catBar.scrollLeft = initial.catScrollLeft;
+
       const refresh = () => {
-        listEl.innerHTML = foodListHtml(search.value, cat);
+        query = search.value;
+        listEl.innerHTML = foodListHtml(query, cat);
         listEl.scrollTop = 0;
       };
       search.addEventListener('input', refresh);
       body.addEventListener('click', (e) => {
         const b = e.target.closest('[data-sa]');
         if (!b) return;
+        const snap = () => ({ cat, query, catScrollLeft: catBar ? catBar.scrollLeft : 0 });
         if (b.dataset.sa === 'pick') {
           const food = state.foods.find((f) => f.id === b.dataset.id);
-          if (food) openFoodAmount({ food, mealId, onBack: () => openFoodPicker(mealId) });
+          if (food) openFoodAmount({ food, mealId, onBack: () => openFoodPicker(mealId, snap()) });
         } else if (b.dataset.sa === 'cat') {
+          const prevScroll = catBar ? catBar.scrollLeft : 0;
           cat = b.dataset.cat;
-          body.querySelectorAll('[data-sa="cat"]').forEach((x) => x.classList.toggle('active', x === b));
+          catBar?.querySelectorAll('[data-sa="cat"]').forEach((x) => x.classList.toggle('active', x === b));
+          if (catBar) {
+            catBar.scrollLeft = prevScroll;
+            ensurePillVisible(catBar, b);
+          }
           refresh();
         } else if (b.dataset.sa === 'new') {
           openFoodForm(null, {
-            onBack: () => openFoodPicker(mealId),
-            onSaved: (food) => openFoodAmount({ food, mealId, onBack: () => openFoodPicker(mealId) }),
+            onBack: () => openFoodPicker(mealId, snap()),
+            onSaved: (food) => openFoodAmount({ food, mealId, onBack: () => openFoodPicker(mealId, snap()) }),
           });
         }
       });

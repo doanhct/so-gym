@@ -496,8 +496,11 @@ export async function openAiCoachSheet({ sheet, state, db, toast, onGoSettings }
           const ok = await copyText(promptText);
           toast(ok ? 'Đã copy Prompt — dán vào AI bất kỳ' : 'Không copy được tự động', ok ? 'success' : 'error');
         } else if (a === 'pb-tag') {
+          const prevScroll = pbEl.querySelector('.cat-pills')?.scrollLeft || 0;
           pbTag = b.dataset.tag;
           renderPb();
+          const bar = pbEl.querySelector('.cat-pills');
+          if (bar) bar.scrollLeft = prevScroll;
         } else if (a === 'go-settings') {
           sheet.close();
           onGoSettings?.();

@@ -1341,3 +1341,144 @@ export function weeklyMuscleVolume(sessions, exercises, { mode = 'week', today =
     };
   });
 }
+
+/* ------------------------------------------------------------------ */
+/* Tìm kiếm thực phẩm tiếng Việt thông minh (dùng chung toàn app)      */
+/* ------------------------------------------------------------------ */
+
+const VN_WORD_SEP_RE = /[^\p{L}\p{N}]+/u;
+
+export function stripDiacritics(s) {
+  return String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/gi, 'd')
+    .toLowerCase();
+}
+
+export function hasVietnameseDiacritics(s) {
+  const nfc = String(s || '').normalize('NFC').toLowerCase();
+  return stripDiacritics(nfc) !== nfc;
+}
+
+function splitVnWords(s) {
+  return s.split(VN_WORD_SEP_RE).filter(Boolean);
+}
+
+/**
+ * Hàm tìm kiếm thực phẩm tiếng Việt dùng chung cho mọi ô tìm món trong app:
+ * 1. Từ khóa CÓ DẤU (vd: "gà", "cá", "bò", "gạo"): bắt buộc khớp đúng dấu theo ranh giới từ
+ *    (whole word) -> gõ "gà" chỉ khớp các món có từ "gà", KHÔNG ra "Gạo trắng / Gạo nếp".
+ * 2. Từ khóa KHÔNG DẤU (vd: "ga", "uc ga", "com trang"): tách theo khoảng trắng, mọi từ khóa
+ *    phải xuất hiện trong tên món, xếp hạng 4 tầng ưu tiên:
+ *    - Tầng 1: Khớp chính xác nguyên tên món
+ *    - Tầng 2: Khớp nguyên từ (whole word)
+ *    - Tầng 3: Khớp tiền tố của từ khác (vd "ga" -> "gạo", "gấc") đẩy xuống sau
+ *    - Tầng 4: Khớp chuỗi con nằm giữa từ đẩy xuống cuối cùng
+ */
+export function searchVietnameseFoods(items, query, getName = (f) => f?.name || '') {
+  const raw = String(query || '').normalize('NFC').trim().toLowerCase();
+  if (!raw) return [...(items || [])];
+
+  const qWordsNFC = splitVnWords(raw);
+  if (!qWordsNFC.length) return [...(items || [])];
+
+  const qMeta = qWordsNFC.map((w) => ({
+    nfc: w,
+    norm: stripDiacritics(w),
+    accented: hasVietnameseDiacritics(w),
+  }));
+  const queryHasAccent = qMeta.some((t) => t.accented);
+  const qPhraseNFC = qWordsNFC.join(' ');
+  const qPhraseNorm = qMeta.map((t) => t.norm).join(' ');
+
+  const scored = [];
+  for (const item of items || []) {
+    const nameRaw = String(getName(item) || '').normalize('NFC').trim().toLowerCase();
+    if (!nameRaw) continue;
+    const wordsNFC = splitVnWords(nameRaw);
+    const wordsNorm = wordsNFC.map(stripDiacritics);
+    const joinedNFC = wordsNFC.join(' ');
+    const joinedNorm = wordsNorm.join(' ');
+
+    let worstTier = 2; // 2 = nguyên từ, 3 = tiền tố từ khác, 4 = chuỗi con giữa từ
+    let wholeCount = 0;
+    let firstIdx = Infinity;
+    let matched = true;
+
+    for (const tok of qMeta) {
+      if (tok.accented) {
+        const idx = wordsNFC.indexOf(tok.nfc);
+        if (idx === -1) {
+          matched = false;
+          break;
+        }
+        wholeCount++;
+        if (idx < firstIdx) firstIdx = idx;
+      } else {
+        let idx = wordsNorm.indexOf(tok.norm);
+        if (idx !== -1) {
+          wholeCount++;
+          if (idx < firstIdx) firstIdx = idx;
+        } else {
+          idx = wordsNorm.findIndex((w) => w.startsWith(tok.norm));
+          if (idx !== -1) {
+            if (worstTier < 3) worstTier = 3;
+            if (idx < firstIdx) firstIdx = idx;
+          } else {
+            idx = wordsNorm.findIndex((w) => w.includes(tok.norm));
+            if (idx !== -1) {
+              worstTier = 4;
+              if (idx < firstIdx) firstIdx = idx;
+            } else {
+              matched = false;
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    if (!matched) continue;
+
+    const isExact = queryHasAccent
+      ? nameRaw === raw || joinedNFC === qPhraseNFC
+      : joinedNorm === qPhraseNorm || stripDiacritics(nameRaw) === stripDiacritics(raw);
+
+    const tier = isExact ? 1 : worstTier;
+    const startsWithWord = queryHasAccent
+      ? joinedNFC === qPhraseNFC || joinedNFC.startsWith(`${qPhraseNFC} `)
+      : joinedNorm === qPhraseNorm || joinedNorm.startsWith(`${qPhraseNorm} `);
+    const phraseConsecutive =
+      qMeta.length > 1
+        ? queryHasAccent
+          ? ` ${joinedNFC} `.includes(` ${qPhraseNFC} `)
+          : ` ${joinedNorm} `.includes(` ${qPhraseNorm} `)
+        : false;
+
+    scored.push({
+      item,
+      tier,
+      startsWithWord: startsWithWord ? 0 : 1,
+      phraseConsecutive: phraseConsecutive ? 0 : 1,
+      wholeCount,
+      firstIdx,
+      len: nameRaw.length,
+      nameRaw,
+    });
+  }
+
+  scored.sort(
+    (a, b) =>
+      a.tier - b.tier ||
+      a.startsWithWord - b.startsWithWord ||
+      a.phraseConsecutive - b.phraseConsecutive ||
+      b.wholeCount - a.wholeCount ||
+      a.firstIdx - b.firstIdx ||
+      a.len - b.len ||
+      a.nameRaw.localeCompare(b.nameRaw, 'vi'),
+  );
+
+  return scored.map((s) => s.item);
+}
+

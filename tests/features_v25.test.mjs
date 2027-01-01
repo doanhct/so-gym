@@ -139,3 +139,65 @@ describe('Tìm kiếm thông minh không dấu tiếng Việt (rankByQuery)', ()
     assert.equal(ranked[0].name, 'Gà ta luộc');
   });
 });
+
+import { SAMPLE_FOODS } from '../seed.js';
+import { searchVietnameseFoods } from '../logic.js';
+
+describe('Thuật toán tìm kiếm món ăn tiếng Việt dùng chung (searchVietnameseFoods · v2.5.1)', () => {
+  it('gõ có dấu "gà" chỉ khớp nguyên từ "gà", TUYỆT ĐỐI không ra Gạo trắng / Gạo nếp / Gạo lứt', () => {
+    const res = searchVietnameseFoods(SAMPLE_FOODS, 'gà');
+    const names = res.map((f) => f.name);
+    assert.ok(names.length >= 15, `Phải có >= 15 món chứa từ "gà", thực tế ${names.length}`);
+    assert.ok(names.some((n) => n.includes('Ức gà')), 'Phải có Ức gà');
+    assert.ok(names.some((n) => n.includes('Đùi gà')), 'Phải có Đùi gà');
+    assert.ok(names.some((n) => n.includes('Trứng gà')), 'Phải có Trứng gà');
+    assert.ok(names.some((n) => n === 'Da gà'), 'Phải có Da gà');
+    assert.equal(names.some((n) => /gạo|ngan|ngao|omega|gầu|gan/i.test(n)), false, `Không được chứa Gạo/Ngan/Gầu: ${names.join(', ')}`);
+  });
+
+  it('gõ có dấu "cá" không ra "Cánh gà", gõ "gạo" chỉ ra các món Gạo', () => {
+    const caNames = searchVietnameseFoods(SAMPLE_FOODS, 'cá').map((f) => f.name);
+    assert.ok(caNames.some((n) => n.includes('Cá hồi')), 'Phải có Cá hồi');
+    assert.equal(caNames.some((n) => /cánh|cải|cà/i.test(n)), false, `Gõ "cá" không được ra Cánh/Cải/Cà: ${caNames.join(', ')}`);
+
+    const gaoNames = searchVietnameseFoods(SAMPLE_FOODS, 'gạo').map((f) => f.name);
+    assert.ok(gaoNames.includes('Gạo trắng') && gaoNames.includes('Gạo nếp'));
+    assert.equal(gaoNames.some((n) => /\bgà\b/i.test(n)), false, 'Gõ "gạo" không được ra món gà');
+  });
+
+  it('gõ không dấu "ga" xếp đúng 4 tầng: chính xác → nguyên từ (gà) → tiền tố (gạo) → giữa từ (ngan/omega)', () => {
+    const res = searchVietnameseFoods(SAMPLE_FOODS, 'ga');
+    const names = res.map((f) => f.name);
+    const idxGaStart = names.findIndex((n) => n.startsWith('Gà '));
+    const idxUcGa = names.indexOf('Ức gà thịt');
+    const idxDuiGa = names.indexOf('Đùi gà thịt');
+    const idxGaoTrang = names.indexOf('Gạo trắng');
+    const idxGaoNep = names.indexOf('Gạo nếp');
+    const idxBunNgan = names.indexOf('Bún ngan');
+    const idxOmega = names.indexOf('Omega3');
+
+    assert.ok(idxGaStart === 0, `Món bắt đầu bằng "Gà" phải ở vị trí #1, thực tế ${idxGaStart} (${names[0]})`);
+    assert.ok(idxUcGa > 0 && idxDuiGa > 0, 'Phải tìm thấy Ức gà thịt và Đùi gà thịt');
+    assert.ok(idxGaoTrang > idxUcGa && idxGaoTrang > idxDuiGa, `Gạo trắng (#${idxGaoTrang}) phải nằm SAU Ức gà (#${idxUcGa}) & Đùi gà (#${idxDuiGa})`);
+    assert.ok(idxGaoNep > idxUcGa && idxGaoNep > idxDuiGa, `Gạo nếp (#${idxGaoNep}) phải nằm SAU Ức gà & Đùi gà`);
+    assert.ok(idxBunNgan > idxGaoTrang, `Bún ngan (#${idxBunNgan}, giữa từ) phải nằm SAU Gạo trắng (#${idxGaoTrang}, tiền tố)`);
+    assert.ok(idxOmega > idxGaoTrang, `Omega3 (#${idxOmega}, giữa từ) phải nằm SAU Gạo trắng (#${idxGaoTrang}, tiền tố)`);
+  });
+
+  it('hỗ trợ tìm nhiều từ ("uc ga", "ức gà", "com trang", "pho bo tai") — mọi từ khóa đều phải có trong tên món', () => {
+    const ucGa = searchVietnameseFoods(SAMPLE_FOODS, 'uc ga').map((f) => f.name);
+    assert.ok(ucGa.length >= 2);
+    assert.equal(ucGa[0], 'Ức gà thịt');
+    assert.ok(ucGa[1].startsWith('Ức gà'));
+
+    const ucGaAccented = searchVietnameseFoods(SAMPLE_FOODS, 'ức gà').map((f) => f.name);
+    assert.ok(ucGaAccented.length >= 2);
+    assert.ok(ucGaAccented.every((n) => /ức/i.test(n) && /gà/i.test(n)));
+
+    const comTrang = searchVietnameseFoods(SAMPLE_FOODS, 'com trang').map((f) => f.name);
+    assert.equal(comTrang[0], 'Cơm trắng');
+
+    const phoBoTai = searchVietnameseFoods(SAMPLE_FOODS, 'pho bo tai').map((f) => f.name);
+    assert.equal(phoBoTai[0], 'Phở bò tái');
+  });
+});

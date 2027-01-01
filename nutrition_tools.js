@@ -5,7 +5,6 @@
 
 import * as L from './logic.js';
 import { getRawCookedMeta } from './data_extended.js';
-import { rankByQuery } from './exercise_ui.js';
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -88,7 +87,7 @@ export function openMealPresetsSheet({ sheet, state, db, uid, persistSettings, d
   };
 
   const renderCreateFoodItems = (q) => {
-    const filtered = (q.trim() ? rankByQuery(state.foods, q, (f) => f.name, (f) => f.cat || '') : state.foods).slice(0, 24);
+    const filtered = (q.trim() ? L.searchVietnameseFoods(state.foods, q) : state.foods).slice(0, 30);
     if (!filtered.length) return `<div class="list-empty">Không tìm thấy món phù hợp.</div>`;
     return filtered.map((f) => `<button type="button" class="list-item" data-sa="add-draft" data-fid="${esc(f.id)}">
       <div class="nm"><strong>${esc(f.name)}</strong><small>${f.unit === 'serving' ? '1 phần' : '100g'} · P ${fmt(f.p)} · C ${fmt(f.c)} · F ${fmt(f.f)}</small></div>
@@ -269,7 +268,7 @@ export function openRawCookedSwapSheet({ sheet, state, db, uid, defaultMealId = 
   let pickerSearch = '';
 
   const renderPickerItems = (q) => {
-    const list = (q.trim() ? rankByQuery(gramFoods, q, (f) => f.name, (f) => f.cat || '') : gramFoods).slice(0, 45);
+    const list = (q.trim() ? L.searchVietnameseFoods(gramFoods, q) : gramFoods).slice(0, 45);
     if (!list.length) return `<div class="list-empty">Không tìm thấy thực phẩm phù hợp.</div>`;
     return list.map((f) => {
       const meta = getRawCookedMeta(f);

@@ -2,13 +2,29 @@
 // và Đổi bài tập nhanh trong buổi (Quick Swap Exercise) gợi ý bài cùng chuyển động kèm mức tạ/rep gần nhất.
 
 import * as L from './logic.js';
-import { enrichExercise, getExerciseGuide, findSimilarExercises } from './movements_data.js';
+import { MOVEMENTS_BY_MUSCLE, enrichExercise, getExerciseGuide, findSimilarExercises } from './movements_data.js';
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const icon = (name, cls = '') => `<svg class="icon ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const fmt = (n, d = 1) => L.fmtNum(n, d);
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
+
+/**
+ * Chỉ dịch nhẹ thanh cuộn ngang nếu pill đang chọn bị khuất một phần ở mép trái/phải.
+ * Tuyệt đối không nhảy scrollLeft về 0 khi pill đã nằm gọn trong khung nhìn.
+ */
+export function ensurePillVisible(container, pill, pad = 12) {
+  if (!container || !pill) return;
+  const cRect = container.getBoundingClientRect();
+  const pRect = pill.getBoundingClientRect();
+  if (!cRect.width || !pRect.width) return;
+  if (pRect.left < cRect.left + pad) {
+    container.scrollLeft = Math.max(0, container.scrollLeft - (cRect.left + pad - pRect.left));
+  } else if (pRect.right > cRect.right - pad) {
+    container.scrollLeft += pRect.right - (cRect.right - pad);
+  }
+}
 
 export function rankByQuery(items, q, getText, getSub = () => '') {
   const nq = norm(q).trim();
@@ -127,11 +143,11 @@ export function openExerciseDetailSheet({ sheet, exercise, allExercises, session
    2. ĐỔI BÀI TẬP NHANH TRONG BUỔI (QUICK SWAP EXERCISE)
    ======================================================================== */
 
-export function openQuickSwapSheet({ sheet, entry, entryIndex, session, allExercises, sessions, onSwap, onViewDetail }) {
+export function openQuickSwapSheet({ sheet, entry, entryIndex, session, allExercises, sessions, onSwap, onViewDetail, initialState = {} }) {
   const curEx = enrichExercise(
     allExercises.find((x) => x.id === entry.exerciseId) || { id: entry.exerciseId, name: entry.name, muscle: '' },
   );
-  const similar = findSimilarExercises(curEx, allExercises, { limit: 60 });
+  const similar = findSimilarExercises(curEx, allExercises, { limit: 80 });
   const simMap = new Map(similar.map((s) => [s.exercise.id, s]));
   const lastMap = new Map();
   const getLast = (exId) => {
@@ -142,20 +158,37 @@ export function openQuickSwapSheet({ sheet, entry, entryIndex, session, allExerc
     return lastMap.get(exId);
   };
 
-  const renderRows = (q) => {
+  // Danh sách chuyển động để lọc nhanh ngay trong Quick Swap (ưu tiên chuyển động của bài hiện tại, kèm chuyển động cùng nhóm cơ)
+  const othersEnriched = allExercises.filter((x) => x.id !== curEx.id).map(enrichExercise);
+  const muscleMovements = MOVEMENTS_BY_MUSCLE[curEx.muscle] || [];
+  const swapMovements = [...new Set([...(curEx.movements || []), ...muscleMovements])].filter((mv) =>
+    othersEnriched.some((x) => (x.movements || []).includes(mv)),
+  );
+
+  let activeMv = initialState.activeMv || '';
+  let searchQuery = initialState.searchQuery || '';
+
+  const renderRows = (q, mvFilter) => {
     const nq = norm(q).trim();
     let list;
-    if (!nq) {
-      // Mặc định: ưu tiên các bài cùng chuyển động (nhiều chuyển động trùng nhất & cùng nhóm cơ lên đầu),
-      // sau đó là các bài cùng nhóm cơ còn lại
-      const sameMuscleRest = allExercises
-        .filter((x) => x.id !== curEx.id && x.muscle === curEx.muscle && !simMap.has(x.id))
-        .map(enrichExercise);
+    if (mvFilter) {
+      const byMv = othersEnriched.filter((x) => (x.movements || []).includes(mvFilter));
+      byMv.sort((a, b) => {
+        const aSame = a.muscle === curEx.muscle ? 1 : 0;
+        const bSame = b.muscle === curEx.muscle ? 1 : 0;
+        const aSim = simMap.get(a.id)?.sharedCount || 0;
+        const bSim = simMap.get(b.id)?.sharedCount || 0;
+        return bSame - aSame || bSim - aSim || a.name.localeCompare(b.name, 'vi');
+      });
+      list = nq
+        ? rankByQuery(byMv, nq, (x) => x.name, (x) => `${x.muscle} ${(x.movements || []).join(' ')}`)
+        : byMv;
+    } else if (!nq) {
+      const sameMuscleRest = othersEnriched.filter((x) => x.muscle === curEx.muscle && !simMap.has(x.id));
       list = [...similar.map((s) => s.exercise), ...sameMuscleRest];
     } else {
-      const others = allExercises.filter((x) => x.id !== curEx.id).map(enrichExercise);
       list = rankByQuery(
-        others,
+        othersEnriched,
         nq,
         (x) => x.name,
         (x) => `${x.muscle} ${(x.movements || []).join(' ')}`,
@@ -163,14 +196,14 @@ export function openQuickSwapSheet({ sheet, entry, entryIndex, session, allExerc
     }
 
     if (!list.length) {
-      return `<div class="list-empty">Không tìm thấy bài tập thay thế phù hợp với "${esc(q)}".</div>`;
+      return `<div class="list-empty">Không tìm thấy bài tập thay thế phù hợp${q ? ` với "${esc(q)}"` : ''}.</div>`;
     }
 
     return list.slice(0, 60).map((cand) => {
       const sim = simMap.get(cand.id);
       const lp = getLast(cand.id);
       const lastTxt = lp ? `Lần trước ${L.fmtDateShort(lp.date)}: ${bestSetSummary(lp.sets)}` : 'Chưa có lịch sử';
-      const mvTxt = sim ? sim.shared[0] : (cand.movements?.[0] || cand.muscle);
+      const mvTxt = mvFilter || (sim ? sim.shared[0] : (cand.movements?.[0] || cand.muscle));
       return `<div class="swap-row">
         <button type="button" class="swap-pick" data-sa="pick-swap" data-id="${esc(cand.id)}">
           <div class="nm">
@@ -198,27 +231,56 @@ export function openQuickSwapSheet({ sheet, entry, entryIndex, session, allExerc
             ${(curEx.movements || []).map((mv) => `<span class="mv-tag">${esc(mv)}</span>`).join('')}
           </div>
         </div>
-        <div class="search-box" style="margin-top:10px">${icon('search')}<input class="input" type="search" id="swap-search" placeholder="Tìm nhanh bài thay thế (cùng chuyển động hoặc bất kỳ)…" autocomplete="off" enterkeyhint="search"></div>
+        <div class="search-box" style="margin-top:10px">${icon('search')}<input class="input" type="search" id="swap-search" value="${esc(searchQuery)}" placeholder="Tìm nhanh bài thay thế (cùng chuyển động hoặc bất kỳ)…" autocomplete="off" enterkeyhint="search"></div>
+        ${swapMovements.length
+          ? `<div class="mv-pills" id="swap-mv-pills">
+              <button type="button" class="chip ${!activeMv ? 'active' : ''}" data-sa="swap-mv" data-mv="">Gợi ý cùng chuyển động</button>
+              ${swapMovements.map((mv) => `<button type="button" class="chip ${activeMv === mv ? 'active' : ''}" data-sa="swap-mv" data-mv="${esc(mv)}">${esc(mv)}</button>`).join('')}
+            </div>`
+          : ''}
       </div>
-      <div class="list sheet-scroll-list" id="swap-list">${renderRows('')}</div>`,
+      <div class="list sheet-scroll-list" id="swap-list">${renderRows(searchQuery, activeMv)}</div>`,
     onMount(body) {
       const inp = body.querySelector('#swap-search');
       const listEl = body.querySelector('#swap-list');
-      inp.addEventListener('input', () => {
-        listEl.innerHTML = renderRows(inp.value);
+      const mvBar = body.querySelector('#swap-mv-pills');
+      if (mvBar && initialState.mvScrollLeft > 0) {
+        mvBar.scrollLeft = initialState.mvScrollLeft;
+      }
+
+      const updateList = () => {
+        listEl.innerHTML = renderRows(searchQuery, activeMv);
         listEl.scrollTop = 0;
+      };
+
+      inp.addEventListener('input', () => {
+        searchQuery = inp.value;
+        updateList();
       });
       body.addEventListener('click', (e) => {
         const b = e.target.closest('[data-sa]');
         if (!b) return;
         const a = b.dataset.sa;
+        if (a === 'swap-mv') {
+          const prevScroll = mvBar ? mvBar.scrollLeft : 0;
+          activeMv = b.dataset.mv;
+          // Chỉ cập nhật class active (không vẽ lại thanh pill) và giữ nguyên scrollLeft
+          mvBar?.querySelectorAll('[data-sa="swap-mv"]').forEach((c) => c.classList.toggle('active', c === b));
+          if (mvBar) {
+            mvBar.scrollLeft = prevScroll;
+            ensurePillVisible(mvBar, b);
+          }
+          updateList();
+          return;
+        }
         const picked = allExercises.find((x) => x.id === b.dataset.id);
         if (!picked) return;
         if (a === 'pick-swap') {
           onSwap?.(enrichExercise(picked));
         } else if (a === 'detail') {
+          const snap = { activeMv, searchQuery, mvScrollLeft: mvBar ? mvBar.scrollLeft : 0 };
           onViewDetail?.(enrichExercise(picked), () =>
-            openQuickSwapSheet({ sheet, entry, entryIndex, session, allExercises, sessions, onSwap, onViewDetail }),
+            openQuickSwapSheet({ sheet, entry, entryIndex, session, allExercises, sessions, onSwap, onViewDetail, initialState: snap }),
           );
         }
       });

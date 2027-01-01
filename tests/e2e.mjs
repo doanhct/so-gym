@@ -86,8 +86,8 @@ async function run() {
       return { active: !!reg.active, cacheNames, cachedCount: keys.length };
     });
     assert.ok(swInfo.active && swInfo.cachedCount >= 24, `SW phải cache >=24 file, thực tế ${swInfo.cachedCount}`);
-    assert.ok(swInfo.cacheNames.some((n) => n.includes('v2.5.0')), `Cache phải là v2.5.0, thực tế ${swInfo.cacheNames.join(', ')}`);
-    console.log(`✓ Service Worker v2.5.0 active, đã cache ${swInfo.cachedCount} tài nguyên (${swInfo.cacheNames.join(', ')})`);
+    assert.ok(swInfo.cacheNames.some((n) => n.includes('v2.5.1')), `Cache phải là v2.5.1, thực tế ${swInfo.cacheNames.join(', ')}`);
+    console.log(`✓ Service Worker v2.5.1 active, đã cache ${swInfo.cachedCount} tài nguyên (${swInfo.cacheNames.join(', ')})`);
 
     // Kiểm tra khóa chống phóng to thu nhỏ trên mobile/iOS
     const zoomGuard = await page.evaluate(() => ({
@@ -138,7 +138,6 @@ async function run() {
     const restSyncCheck = await page.evaluate(() => {
       const saved = JSON.parse(localStorage.getItem('soGym.rest') || 'null');
       const hasTs = saved && Number(saved.endTimestamp) > Date.now();
-      // Giả lập quay lại app sau 40 giây ở nền
       const shifted = { ...saved, endTimestamp: Date.now() + 25000, endAt: Date.now() + 25000 };
       localStorage.setItem('soGym.rest', JSON.stringify(shifted));
       window.SoGym.rest.endAt = shifted.endTimestamp;
@@ -151,7 +150,7 @@ async function run() {
     await checkNoOverflow(page, 'workout');
     await page.click('#rest-stop');
 
-    // 2a. Kiểm tra Quick Swap bài tập (đổi bài #1 mà không hỏng bài #0 hay lịch gốc)
+    // 2a. Kiểm tra Quick Swap + giữ scrollLeft thanh lọc chuyển động trong Quick Swap
     const swapBefore = await page.evaluate(() => ({
       ex0Name: document.querySelector('#ex-card-0 .ex-title h3')?.textContent?.trim(),
       ex1Name: document.querySelector('#ex-card-1 .ex-title h3')?.textContent?.trim(),
@@ -162,6 +161,23 @@ async function run() {
     await page.click('#btn-swap-ex-1');
     await page.waitForSelector('#swap-list .swap-pick');
     await new Promise((r) => setTimeout(r, 300));
+    // Kiểm tra cuộn ngang thanh chuyển động Quick Swap không bị nhảy về 0 khi chọn pill
+    const swapPillScroll = await page.evaluate(() => {
+      const bar = document.querySelector('#swap-mv-pills');
+      const pills = [...bar.querySelectorAll('[data-sa="swap-mv"]')];
+      const target = pills[pills.length - 1];
+      bar.scrollLeft = bar.scrollWidth;
+      const before = bar.scrollLeft;
+      target.click();
+      const after = bar.scrollLeft;
+      // Quay lại chế độ gợi ý mặc định
+      pills[0].click();
+      return { before, after, hasOverflow: bar.scrollWidth > bar.clientWidth };
+    });
+    if (swapPillScroll.hasOverflow) {
+      assert.ok(swapPillScroll.after > 0 && Math.abs(swapPillScroll.after - swapPillScroll.before) < 120,
+        `Quick Swap thanh chuyển động không được nhảy về 0: before=${swapPillScroll.before}, after=${swapPillScroll.after}`);
+    }
     await page.screenshot({ path: path.join(OUT, 'v2-11-quick-swap.png') });
     await checkNoOverflow(page, 'quick-swap');
     const swapCandidate = await page.evaluate(() => document.querySelector('#swap-list .swap-pick strong')?.textContent?.trim());
@@ -177,9 +193,9 @@ async function run() {
     assert.equal(swapAfter.ex0Done, true, 'Set đã hoàn thành của bài #0 phải giữ nguyên');
     assert.equal(swapAfter.ex1Name, swapCandidate, 'Bài #1 phải đổi sang bài đã chọn');
     assert.deepEqual(swapAfter.tplFirstEx, swapBefore.tplFirstEx, 'Lịch tập gốc không được thay đổi');
-    console.log(`✓ Quick Swap 1 chạm: "${swapBefore.ex1Name}" → "${swapAfter.ex1Name}" (giữ nguyên bài khác & lịch gốc) OK`);
+    console.log(`✓ Quick Swap 1 chạm + giữ scrollLeft thanh chuyển động OK: "${swapBefore.ex1Name}" → "${swapAfter.ex1Name}"`);
 
-    // 2a2. Kiểm tra Thư viện bài tập lọc Nhóm cơ (Vai) -> Chuyển động -> Màn hình Chi tiết bài tập
+    // 2a2. Kiểm tra Thư viện bài tập: giữ scrollLeft cho thanh Nhóm cơ & thanh Chuyển động (Knee Flexion / Hip Hinge)
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.click('#btn-manage-templates');
     await page.waitForSelector('#btn-exercise-library');
@@ -187,8 +203,42 @@ async function run() {
     await page.click('#btn-exercise-library');
     await page.waitForSelector('#lib-list .ex-lib-row');
     await new Promise((r) => setTimeout(r, 300));
-    await page.click('.cat-pills [data-sa="cat"][data-cat="Vai"]');
-    await page.waitForSelector('#mv-pills [data-sa="mv"]');
+
+    // Case (1): Cuộn ngang chọn "Chân & Mông" -> cuộn thanh Chuyển động chọn "Knee Flexion" rồi "Hip Hinge" -> scrollLeft đứng yên!
+    const legScrollCheck = await page.evaluate(() => {
+      const catBar = document.querySelector('#lib-cat-pills');
+      const legPill = catBar.querySelector('[data-cat="Chân & Mông"]');
+      catBar.scrollLeft = 80;
+      legPill.click();
+      const mvBar = document.querySelector('#mv-pills');
+      const kneeFlex = mvBar.querySelector('[data-mv*="Knee Flexion"]');
+      const hipHinge = mvBar.querySelector('[data-mv*="Hip Hinge"]');
+      // Cuộn thanh Chuyển động tới vùng giữa chứa Knee Flexion & Hip Hinge
+      mvBar.scrollLeft = Math.max(0, kneeFlex.offsetLeft - 40);
+      const beforeKnee = mvBar.scrollLeft;
+      kneeFlex.click();
+      const afterKnee = mvBar.scrollLeft;
+      hipHinge.click();
+      const afterHip = mvBar.scrollLeft;
+      // Kiểm tra khi chuyển sang nhóm cơ khác (Vai) thì thanh Chuyển động MỚI reset về 0, còn thanh Nhóm cơ giữ vị trí
+      const vaiPill = catBar.querySelector('[data-cat="Vai"]');
+      catBar.scrollLeft = catBar.scrollWidth;
+      const beforeVaiCat = catBar.scrollLeft;
+      vaiPill.click();
+      const afterVaiCat = catBar.scrollLeft;
+      const newMvScroll = document.querySelector('#mv-pills')?.scrollLeft ?? -1;
+      return { beforeKnee, afterKnee, afterHip, beforeVaiCat, afterVaiCat, newMvScroll };
+    });
+    assert.ok(legScrollCheck.beforeKnee > 100, `Cần cuộn ngang tới Knee Flexion (>100px), thực tế ${legScrollCheck.beforeKnee}`);
+    assert.ok(legScrollCheck.afterKnee > 100 && Math.abs(legScrollCheck.afterKnee - legScrollCheck.beforeKnee) < 80,
+      `Chọn Knee Flexion không được nhảy scrollLeft về 0: before=${legScrollCheck.beforeKnee}, after=${legScrollCheck.afterKnee}`);
+    assert.ok(legScrollCheck.afterHip > 100,
+      `Chọn Hip Hinge trong cùng nhóm cơ không được nhảy về 0: afterHip=${legScrollCheck.afterHip}`);
+    assert.ok(legScrollCheck.afterVaiCat > 100,
+      `Chọn nhóm cơ Vai không được nhảy thanh Nhóm cơ về 0: before=${legScrollCheck.beforeVaiCat}, after=${legScrollCheck.afterVaiCat}`);
+    assert.equal(legScrollCheck.newMvScroll, 0, 'Khi chuyển sang nhóm cơ khác, thanh Chuyển động mới phải bắt đầu từ đầu (0)');
+    console.log(`✓ Giữ nguyên scrollLeft thanh Nhóm cơ (${Math.round(legScrollCheck.afterVaiCat)}px) & Chuyển động (Knee Flexion ${Math.round(legScrollCheck.afterKnee)}px → Hip Hinge ${Math.round(legScrollCheck.afterHip)}px) OK`);
+
     await page.click('#mv-pills [data-sa="mv"][data-mv*="Shoulder Abduction"]');
     await new Promise((r) => setTimeout(r, 150));
     const abdCount = await page.evaluate(() => document.querySelectorAll('#lib-list .ex-lib-row').length);
@@ -227,13 +277,34 @@ async function run() {
     await new Promise((r) => setTimeout(r, 320));
     console.log(`✓ AI Coach Offline & Playbook (${pbCount} kịch bản) OK`);
 
-    // 3. Dinh dưỡng: kiểm tra Fix tìm kiếm món ăn neo đỉnh + xếp hạng thông minh + thêm Phở bò tái
+    // 3. Dinh dưỡng: Case (2) Tìm kiếm tiếng Việt ("gà" vs "ga") + neo đỉnh + thêm Phở bò tái
     await page.click('#nav-nutrition');
     await page.waitForSelector('#kcal-eaten');
     const kcalBefore = await page.evaluate(() => Number(document.querySelector('#kcal-eaten').textContent.replace(/\./g, '')));
     await page.click('#add-food-dinner');
     await page.waitForSelector('#food-search');
     await new Promise((r) => setTimeout(r, 300));
+
+    // Kiểm tra gõ có dấu "gà" → KHÔNG ra Gạo trắng / Gạo nếp; gõ không dấu "ga" → món gà lên trước Gạo
+    const vnFoodSearchCheck = await page.evaluate(() => {
+      const inp = document.querySelector('#food-search');
+      const setSearch = (v) => {
+        inp.value = v;
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        return [...document.querySelectorAll('#food-list .list-item strong')].map((el) => el.textContent.trim());
+      };
+      const accentedGa = setSearch('gà');
+      const plainGa = setSearch('ga');
+      setSearch('');
+      return { accentedGa, plainGa };
+    });
+    assert.ok(vnFoodSearchCheck.accentedGa.length >= 15, `Gõ "gà" phải trả >= 15 món gà, thực tế ${vnFoodSearchCheck.accentedGa.length}`);
+    assert.equal(vnFoodSearchCheck.accentedGa.some((n) => /gạo/i.test(n)), false, `Gõ "gà" tuyệt đối không được ra Gạo: ${vnFoodSearchCheck.accentedGa.join(', ')}`);
+    const plainUcGaIdx = vnFoodSearchCheck.plainGa.indexOf('Ức gà thịt');
+    const plainGaoIdx = vnFoodSearchCheck.plainGa.indexOf('Gạo trắng');
+    assert.ok(plainUcGaIdx >= 0 && plainGaoIdx > plainUcGaIdx, `Gõ "ga": Ức gà (#${plainUcGaIdx}) phải đứng TRƯỚC Gạo trắng (#${plainGaoIdx})`);
+    console.log(`✓ Tìm kiếm món tiếng Việt OK: gõ "gà" (${vnFoodSearchCheck.accentedGa.length} món, 0 Gạo) · gõ "ga" (Ức gà #${plainUcGaIdx + 1} trước Gạo trắng #${plainGaoIdx + 1})`);
+
     await page.type('#food-search', 'pho bo tai');
     await page.waitForSelector('#food-list .list-item');
     const foodSearchMetrics = await page.evaluate(() => {
